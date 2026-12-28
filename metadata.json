@@ -1,0 +1,6 @@
+{
+  "name": "Bouni Call",
+  "description": "Real-time conversational agentic AI companion with live voice intelligence, RAG knowledge base, multi-agent execution, and embeddable assistant SDK.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

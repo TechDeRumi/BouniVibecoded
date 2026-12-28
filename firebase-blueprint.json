@@ -1,0 +1,219 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile and assistant preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 254 },
+        "profileImage": { "type": "string", "maxLength": 1000 },
+        "subscriptionPlan": { "type": "string", "enum": ["free", "pro", "enterprise"], "maxLength": 32 },
+        "preferences": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "email", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "A user voice or text conversation session with Bouni.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 200 },
+        "conversationStatus": { "type": "string", "enum": ["active", "paused", "archived"], "maxLength": 32 },
+        "activeMode": { "type": "string", "enum": ["voice", "text", "multimodal"], "maxLength": 32 },
+        "language": { "type": "string", "maxLength": 32 },
+        "lastMessagePreview": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["conversationId", "userId", "title", "conversationStatus", "createdAt", "updatedAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Individual turn or artifact inside a conversation.",
+      "type": "object",
+      "properties": {
+        "messageId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "conversationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["user", "assistant", "agent", "system"], "maxLength": 32 },
+        "content": { "type": "string", "maxLength": 50000 },
+        "messageType": { "type": "string", "enum": ["text", "voice_transcript", "tool_result", "document_artifact"], "maxLength": 32 },
+        "agentName": { "type": "string", "maxLength": 64 },
+        "citations": { "type": "array" },
+        "artifacts": { "type": "array" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messageId", "conversationId", "userId", "role", "content", "messageType", "timestamp"]
+    },
+    "Memory": {
+      "title": "Memory",
+      "description": "Persistent user memory entry curated across sessions.",
+      "type": "object",
+      "properties": {
+        "memoryId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memoryType": { "type": "string", "enum": ["preference", "project", "fact", "workflow"], "maxLength": 32 },
+        "content": { "type": "string", "maxLength": 2000 },
+        "importance": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memoryId", "userId", "memoryType", "content", "importance", "createdAt", "updatedAt"]
+    },
+    "DocumentRecord": {
+      "title": "DocumentRecord",
+      "description": "Metadata for an uploaded RAG knowledge document.",
+      "type": "object",
+      "properties": {
+        "documentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fileName": { "type": "string", "maxLength": 255 },
+        "fileType": { "type": "string", "maxLength": 64 },
+        "fileSize": { "type": "number" },
+        "chunkCount": { "type": "number" },
+        "processingStatus": { "type": "string", "enum": ["processing", "ready", "error"], "maxLength": 32 },
+        "summary": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["documentId", "userId", "fileName", "fileType", "fileSize", "chunkCount", "processingStatus", "createdAt"]
+    },
+    "KnowledgeChunk": {
+      "title": "KnowledgeChunk",
+      "description": "Vector-embedded text chunk for user-isolated semantic RAG retrieval.",
+      "type": "object",
+      "properties": {
+        "chunkId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "documentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fileName": { "type": "string", "maxLength": 255 },
+        "chunkIndex": { "type": "number" },
+        "content": { "type": "string", "maxLength": 8000 },
+        "embedding": { "type": "array" },
+        "metadata": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chunkId", "userId", "documentId", "fileName", "chunkIndex", "content", "embedding", "createdAt"]
+    },
+    "AgentTask": {
+      "title": "AgentTask",
+      "description": "Delegated agent task with optional approval gate and execution output.",
+      "type": "object",
+      "properties": {
+        "taskId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "conversationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "taskDescription": { "type": "string", "maxLength": 2000 },
+        "assignedAgent": { "type": "string", "maxLength": 64 },
+        "actionType": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["queued", "running", "awaiting_approval", "completed", "failed", "cancelled"], "maxLength": 32 },
+        "requiresApproval": { "type": "boolean" },
+        "approved": { "type": "boolean" },
+        "result": { "type": "string", "maxLength": 50000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "completedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["taskId", "userId", "conversationId", "taskDescription", "assignedAgent", "status", "requiresApproval", "approved", "createdAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Execution trace emitted during real backend agent runs.",
+      "type": "object",
+      "properties": {
+        "activityId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "conversationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "taskId": { "type": "string", "maxLength": 128 },
+        "agentName": { "type": "string", "maxLength": 64 },
+        "action": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["started", "in_progress", "completed", "awaiting_approval", "failed"], "maxLength": 32 },
+        "detail": { "type": "string", "maxLength": 2000 },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["activityId", "userId", "conversationId", "agentName", "action", "status", "timestamp"]
+    },
+    "IntegrationRecord": {
+      "title": "IntegrationRecord",
+      "description": "Connected integration status and user-approved permission scopes.",
+      "type": "object",
+      "properties": {
+        "integrationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "provider": { "type": "string", "maxLength": 64 },
+        "permissions": { "type": "array" },
+        "connectionStatus": { "type": "string", "enum": ["connected", "disconnected", "requires_setup"], "maxLength": 32 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["integrationId", "userId", "provider", "permissions", "connectionStatus", "updatedAt"]
+    },
+    "EmbedConfig": {
+      "title": "EmbedConfig",
+      "description": "Embeddable Bouni assistant configuration and hashed API key metadata.",
+      "type": "object",
+      "properties": {
+        "configId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "apiKeyPrefix": { "type": "string", "maxLength": 32 },
+        "apiKeyHash": { "type": "string", "maxLength": 128 },
+        "allowedOrigins": { "type": "array" },
+        "systemPrompt": { "type": "string", "maxLength": 8000 },
+        "accentColor": { "type": "string", "maxLength": 32 },
+        "orbStyle": { "type": "string", "enum": ["neural", "minimal", "waveform"], "maxLength": 32 },
+        "permittedTools": { "type": "array" },
+        "knowledgeDocumentIds": { "type": "array" },
+        "enabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["configId", "userId", "name", "apiKeyPrefix", "apiKeyHash", "systemPrompt", "accentColor", "orbStyle", "permittedTools", "enabled", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-isolated user profile and preferences."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "User conversation threads."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Messages and generated artifacts belonging to a conversation."
+    },
+    "/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/Memory" },
+      "description": "Curated long-term user memories."
+    },
+    "/documents/{documentId}": {
+      "schema": { "$ref": "#/entities/DocumentRecord" },
+      "description": "Knowledge base uploaded document records."
+    },
+    "/knowledge_chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/KnowledgeChunk" },
+      "description": "Vector-embedded document chunks for semantic RAG."
+    },
+    "/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/AgentTask" },
+      "description": "Agentic task execution queue and approvals."
+    },
+    "/activity_logs/{activityId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Real-time agent activity audit trail."
+    },
+    "/integrations/{integrationId}": {
+      "schema": { "$ref": "#/entities/IntegrationRecord" },
+      "description": "Per-user integration configuration records."
+    },
+    "/embed_configs/{configId}": {
+      "schema": { "$ref": "#/entities/EmbedConfig" },
+      "description": "Embeddable widget configurations with hashed API keys."
+    }
+  }
+}
