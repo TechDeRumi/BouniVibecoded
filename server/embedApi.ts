@@ -33,9 +33,15 @@ export interface RuntimeEmbedEntry {
 export interface HostPageDataPayload {
   pageUrl?: string;
   pageTitle?: string;
+  siteName?: string;
   metaDescription?: string;
+  selectedText?: string;
   headings?: string[];
   visibleText?: string;
+  headerFooterText?: string;
+  tables?: string[];
+  structuredData?: string;
+  imageAlts?: string[];
   linksSummary?: Array<{ text: string; href: string }>;
   interactiveElements?: {
     buttons?: Array<{ label: string; type?: string }>;
@@ -186,6 +192,82 @@ export function buildInteractiveElementsText(pageData?: HostPageDataPayload): st
     );
   }
   return parts.length ? `\n${parts.join('\n')}` : '';
+}
+
+export function buildHostPageDataBlock(
+  pageData?: HostPageDataPayload,
+  maxVisibleChars = 16000
+): { block: string; cleanPageUrl: string; cleanTitle: string } {
+  if (!pageData || typeof pageData !== 'object') {
+    return { block: '', cleanPageUrl: '', cleanTitle: '' };
+  }
+  const cleanPageUrl =
+    typeof pageData.pageUrl === 'string' ? pageData.pageUrl.slice(0, 500) : '';
+  const cleanTitle =
+    typeof pageData.pageTitle === 'string' ? pageData.pageTitle.slice(0, 240) : '';
+  const cleanSiteName =
+    typeof pageData.siteName === 'string' ? pageData.siteName.slice(0, 120) : '';
+  const cleanDesc =
+    typeof pageData.metaDescription === 'string'
+      ? pageData.metaDescription.slice(0, 600)
+      : '';
+  const cleanSelected =
+    typeof pageData.selectedText === 'string' ? pageData.selectedText.slice(0, 1500) : '';
+  const cleanHeadings = Array.isArray(pageData.headings)
+    ? pageData.headings.slice(0, 25).map((h) => String(h).slice(0, 180))
+    : [];
+  const cleanText =
+    typeof pageData.visibleText === 'string' ? pageData.visibleText.slice(0, maxVisibleChars) : '';
+  const cleanHeaderFooter =
+    typeof pageData.headerFooterText === 'string'
+      ? pageData.headerFooterText.slice(0, 2400)
+      : '';
+  const cleanTables = Array.isArray(pageData.tables)
+    ? pageData.tables.slice(0, 6).map((t) => String(t).slice(0, 1500))
+    : [];
+  const cleanStructured =
+    typeof pageData.structuredData === 'string' ? pageData.structuredData.slice(0, 4000) : '';
+  const cleanImageAlts = Array.isArray(pageData.imageAlts)
+    ? pageData.imageAlts.slice(0, 15).map((a) => String(a).slice(0, 100))
+    : [];
+  const cleanLinks = Array.isArray(pageData.linksSummary)
+    ? pageData.linksSummary.slice(0, 25).map((l) => ({
+        text: String(l?.text || '').slice(0, 100),
+        href: String(l?.href || '').slice(0, 300),
+      }))
+    : [];
+  const interactiveText = buildInteractiveElementsText(pageData);
+
+  if (!cleanTitle && !cleanText && cleanHeadings.length === 0 && !interactiveText && !cleanStructured) {
+    return { block: '', cleanPageUrl, cleanTitle };
+  }
+
+  const lines: string[] = [
+    '\n[HOST WEBSITE LIVE PAGE DATA]',
+    `URL: ${cleanPageUrl || 'Current page'}`,
+    `Title: ${cleanTitle || 'Untitled'}`,
+  ];
+  if (cleanSiteName) lines.push(`Site Name: ${cleanSiteName}`);
+  if (cleanDesc) lines.push(`Description: ${cleanDesc}`);
+  if (cleanSelected) lines.push(`User Highlighted / Selected Text: "${cleanSelected}"`);
+  if (cleanHeadings.length) lines.push(`Headings: ${cleanHeadings.join(' | ')}`);
+  if (cleanLinks.length) {
+    lines.push(`Links:\n${cleanLinks.map((l) => `- ${l.text}: ${l.href}`).join('\n')}`);
+  }
+  if (interactiveText) lines.push(interactiveText.trim());
+  if (cleanTables.length) {
+    lines.push(`Tables:\n${cleanTables.map((t, i) => `[Table ${i + 1}]\n${t}`).join('\n\n')}`);
+  }
+  if (cleanStructured) lines.push(`Structured Data (JSON-LD):\n${cleanStructured}`);
+  if (cleanImageAlts.length) lines.push(`Images: ${cleanImageAlts.join(' | ')}`);
+  if (cleanHeaderFooter) lines.push(`Header & Footer Details:\n${cleanHeaderFooter}`);
+  if (cleanText) lines.push(`Page Content:\n${cleanText}`);
+
+  return {
+    block: lines.join('\n'),
+    cleanPageUrl,
+    cleanTitle,
+  };
 }
 
 const REGISTRY_CACHE_PATH = path.join(os.tmpdir(), 'bouni-embed-registry.json');
@@ -446,43 +528,14 @@ export function registerEmbedRoutes(app: Express): void {
       }
 
       // Format automatically captured host website data
-      let hostPageBlock = '';
-      if (pageData && typeof pageData === 'object') {
-        const cleanPageUrl =
-          typeof pageData.pageUrl === 'string' ? pageData.pageUrl.slice(0, 500) : '';
-        const cleanTitle =
-          typeof pageData.pageTitle === 'string' ? pageData.pageTitle.slice(0, 240) : '';
-        const cleanDesc =
-          typeof pageData.metaDescription === 'string'
-            ? pageData.metaDescription.slice(0, 600)
-            : '';
-        const cleanHeadings = Array.isArray(pageData.headings)
-          ? pageData.headings.slice(0, 20).map((h) => String(h).slice(0, 180))
-          : [];
-        const cleanText =
-          typeof pageData.visibleText === 'string' ? pageData.visibleText.slice(0, 12000) : '';
-        const cleanLinks = Array.isArray(pageData.linksSummary)
-          ? pageData.linksSummary.slice(0, 20).map((l) => ({
-              text: String(l?.text || '').slice(0, 100),
-              href: String(l?.href || '').slice(0, 300),
-            }))
-          : [];
-
-        if (cleanTitle || cleanText || cleanHeadings.length > 0) {
-          hostPageBlock = `\n[HOST WEBSITE LIVE PAGE DATA]
-URL: ${cleanPageUrl || 'Current page'}
-Title: ${cleanTitle || 'Untitled'}
-${cleanDesc ? `Description: ${cleanDesc}\n` : ''}${cleanHeadings.length ? `Headings: ${cleanHeadings.join(' | ')}\n` : ''}${cleanLinks.length ? `Links:\n${cleanLinks.map((l) => `- ${l.text}: ${l.href}`).join('\n')}\n` : ''}Page Content:\n${cleanText}`;
-
-          if (cleanPageUrl && /^https?:\/\//i.test(cleanPageUrl)) {
-            citations.push({
-              sourceId: `page_${Date.now()}`,
-              title: cleanTitle || cleanPageUrl,
-              uri: cleanPageUrl,
-              sourceType: 'url_context',
-            });
-          }
-        }
+      const { block: hostPageBlock, cleanPageUrl, cleanTitle } = buildHostPageDataBlock(pageData, 16000);
+      if (hostPageBlock && cleanPageUrl && /^https?:\/\//i.test(cleanPageUrl)) {
+        citations.push({
+          sourceId: `page_${Date.now()}`,
+          title: cleanTitle || cleanPageUrl,
+          uri: cleanPageUrl,
+          sourceType: 'url_context',
+        });
       }
 
       const hostBlock =
@@ -665,48 +718,17 @@ ${kbContext ? `\n[Knowledge Base Context]\n${kbContext}` : ''}${hostPageBlock}${
         }
       }
 
-      // Format host website DOM + interactive elements
-      let hostPageBlock = '';
-      if (pageData && typeof pageData === 'object') {
-        const cleanPageUrl =
-          typeof pageData.pageUrl === 'string' ? pageData.pageUrl.slice(0, 500) : '';
-        const cleanTitle =
-          typeof pageData.pageTitle === 'string' ? pageData.pageTitle.slice(0, 240) : '';
-        const cleanDesc =
-          typeof pageData.metaDescription === 'string'
-            ? pageData.metaDescription.slice(0, 600)
-            : '';
-        const cleanHeadings = Array.isArray(pageData.headings)
-          ? pageData.headings.slice(0, 20).map((h) => String(h).slice(0, 180))
-          : [];
-        const cleanText =
-          typeof pageData.visibleText === 'string' ? pageData.visibleText.slice(0, 12000) : '';
-        const cleanLinks = Array.isArray(pageData.linksSummary)
-          ? pageData.linksSummary.slice(0, 20).map((l) => ({
-              text: String(l?.text || '').slice(0, 100),
-              href: String(l?.href || '').slice(0, 300),
-            }))
-          : [];
-        const interactiveText = buildInteractiveElementsText(pageData);
-
-        if (cleanTitle || cleanText || cleanHeadings.length > 0 || interactiveText) {
-          hostPageBlock = `\n[HOST WEBSITE LIVE PAGE DATA]
-URL: ${cleanPageUrl || 'Current page'}
-Title: ${cleanTitle || 'Untitled'}
-${cleanDesc ? `Description: ${cleanDesc}\n` : ''}${cleanHeadings.length ? `Headings: ${cleanHeadings.join(' | ')}\n` : ''}${cleanLinks.length ? `Links:\n${cleanLinks.map((l) => `- ${l.text}: ${l.href}`).join('\n')}\n` : ''}${interactiveText}
-Page Content:\n${cleanText}`;
-
-          if (cleanPageUrl && /^https?:\/\//i.test(cleanPageUrl)) {
-            const pageCit: Citation = {
-              sourceId: `page_${Date.now()}`,
-              title: cleanTitle || cleanPageUrl,
-              uri: cleanPageUrl,
-              sourceType: 'url_context',
-            };
-            citations.push(pageCit);
-            sendEvent('citation', pageCit);
-          }
-        }
+      // Format host website DOM, tables, structured JSON-LD, header/footer, selected text & interactive elements
+      const { block: hostPageBlock, cleanPageUrl, cleanTitle } = buildHostPageDataBlock(pageData, 16000);
+      if (hostPageBlock && cleanPageUrl && /^https?:\/\//i.test(cleanPageUrl)) {
+        const pageCit: Citation = {
+          sourceId: `page_${Date.now()}`,
+          title: cleanTitle || cleanPageUrl,
+          uri: cleanPageUrl,
+          sourceType: 'url_context',
+        };
+        citations.push(pageCit);
+        sendEvent('citation', pageCit);
       }
 
       const hostBlock =

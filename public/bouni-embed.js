@@ -154,14 +154,30 @@
     try {
       const metaDescEl =
         document.querySelector('meta[name="description"]') ||
-        document.querySelector('meta[property="og:description"]');
+        document.querySelector('meta[property="og:description"]') ||
+        document.querySelector('meta[name="twitter:description"]');
       const metaDescription = metaDescEl ? (metaDescEl.getAttribute('content') || '').trim() : '';
+
+      const siteNameEl = document.querySelector('meta[property="og:site_name"]');
+      const siteName = siteNameEl ? (siteNameEl.getAttribute('content') || '').trim().slice(0, 120) : '';
+
+      let selectedText = '';
+      try {
+        const sel = window.getSelection ? window.getSelection() : null;
+        if (sel && sel.toString) {
+          const rawSel = sel.toString().replace(/\s+/g, ' ').trim();
+          const anchorEl = sel.anchorNode && sel.anchorNode.parentElement;
+          if (rawSel && (!anchorEl || !anchorEl.closest('#bouni-embed-root'))) {
+            selectedText = rawSel.slice(0, 1500);
+          }
+        }
+      } catch {}
 
       const headings = [];
       document.querySelectorAll('h1, h2, h3').forEach((el) => {
         if (el.closest('#bouni-embed-root')) return;
         const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
-        if (txt && headings.length < 20) headings.push(txt.slice(0, 180));
+        if (txt && headings.length < 25) headings.push(txt.slice(0, 180));
       });
 
       const linksSummary = [];
@@ -172,7 +188,7 @@
         const text = (a.textContent || '').replace(/\s+/g, ' ').trim();
         if (!text || !isSafeHttpUrl(href) || seenLinks.has(href)) return;
         seenLinks.add(href);
-        if (linksSummary.length < 20) {
+        if (linksSummary.length < 25) {
           linksSummary.push({ text: text.slice(0, 90), href: href.slice(0, 280) });
         }
       });
@@ -212,6 +228,59 @@
         });
       });
 
+      const tables = [];
+      document.querySelectorAll('table').forEach((tbl) => {
+        if (tables.length >= 6 || tbl.closest('#bouni-embed-root')) return;
+        const rows = [];
+        tbl.querySelectorAll('tr').forEach((tr) => {
+          if (rows.length >= 25) return;
+          const cells = [];
+          tr.querySelectorAll('th, td').forEach((cell) => {
+            const c = (cell.textContent || '').replace(/\s+/g, ' ').trim();
+            if (c) cells.push(c.slice(0, 100));
+          });
+          if (cells.length > 0) rows.push(cells.join(' | '));
+        });
+        if (rows.length > 0) tables.push(rows.join('\n').slice(0, 1500));
+      });
+
+      const structuredParts = [];
+      let structuredLen = 0;
+      document.querySelectorAll('script[type="application/ld+json"]').forEach((sc) => {
+        if (structuredLen >= 4000) return;
+        const raw = (sc.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!raw) return;
+        const slice = raw.slice(0, Math.min(2000, 4000 - structuredLen));
+        structuredParts.push(slice);
+        structuredLen += slice.length;
+      });
+      const structuredData = structuredParts.join('\n');
+
+      const imageAlts = [];
+      const seenAlt = new Set();
+      document.querySelectorAll('img[alt]').forEach((img) => {
+        if (imageAlts.length >= 15 || img.closest('#bouni-embed-root')) return;
+        const alt = (img.getAttribute('alt') || '').replace(/\s+/g, ' ').trim();
+        if (alt.length < 3 || seenAlt.has(alt.toLowerCase())) return;
+        seenAlt.add(alt.toLowerCase());
+        imageAlts.push(alt.slice(0, 100));
+      });
+
+      // Capture header/nav/footer details (contact emails, phone numbers, addresses, menu labels)
+      const hfChunks = [];
+      document.querySelectorAll('header, footer').forEach((el) => {
+        if (el.closest('#bouni-embed-root')) return;
+        const clone = el.cloneNode(true);
+        if (clone && clone.querySelectorAll) {
+          clone
+            .querySelectorAll('#bouni-embed-root, script, style, noscript, svg, template')
+            .forEach((n) => n.remove());
+        }
+        const txt = ((clone && clone.textContent) || '').replace(/\s+/g, ' ').trim();
+        if (txt) hfChunks.push(txt.slice(0, 1200));
+      });
+      const headerFooterText = hfChunks.join(' | ').slice(0, 2400);
+
       const primaryContainer =
         document.querySelector('main') ||
         document.querySelector('article') ||
@@ -227,7 +296,7 @@
             .forEach((n) => n.remove());
         }
         visibleText = ((clone && clone.textContent) || '').replace(/\s+/g, ' ').trim();
-        if (visibleText.length < 120 && primaryContainer !== document.body && document.body) {
+        if (visibleText.length < 180 && primaryContainer !== document.body && document.body) {
           const bodyClone = document.body.cloneNode(true);
           if (bodyClone && bodyClone.querySelectorAll) {
             bodyClone
@@ -241,11 +310,17 @@
       return {
         pageUrl: window.location.href,
         pageTitle: document.title || '',
+        siteName,
         metaDescription,
+        selectedText,
         headings,
         linksSummary,
         interactiveElements: { buttons, inputs },
-        visibleText: visibleText.slice(0, 12000),
+        tables,
+        structuredData,
+        imageAlts,
+        headerFooterText,
+        visibleText: visibleText.slice(0, 16000),
       };
     } catch {
       return undefined;

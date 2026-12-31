@@ -16,7 +16,7 @@ import {
   searchCodeDataset,
 } from './codeDataset.ts';
 import {
-  buildInteractiveElementsText,
+  buildHostPageDataBlock,
   getEmbedEntryByRawKey,
   HostPageDataPayload,
   isOriginAllowed,
@@ -236,20 +236,7 @@ export function attachLiveVoiceWebSocket(server: HttpServer): void {
           const allowKb = entry.permittedTools.includes('knowledge_base');
           const allowWeb = entry.permittedTools.includes('web_search');
 
-          let pageBlock = '';
-          if (msg.pageData && typeof msg.pageData === 'object') {
-            const pUrl = typeof msg.pageData.pageUrl === 'string' ? msg.pageData.pageUrl.slice(0, 500) : '';
-            const pTitle = typeof msg.pageData.pageTitle === 'string' ? msg.pageData.pageTitle.slice(0, 240) : '';
-            const pHeadings = Array.isArray(msg.pageData.headings)
-              ? msg.pageData.headings.slice(0, 18).map((h) => String(h).slice(0, 160)).join(' | ')
-              : '';
-            const pText =
-              typeof msg.pageData.visibleText === 'string' ? msg.pageData.visibleText.slice(0, 8000) : '';
-            const interactiveText = buildInteractiveElementsText(msg.pageData);
-            if (pTitle || pText || interactiveText) {
-              pageBlock = `\n[HOST SOFTWARE / WEBSITE DATA]\nURL: ${pUrl}\nTitle: ${pTitle}\n${pHeadings ? `Headings: ${pHeadings}\n` : ''}${interactiveText}\nContent:\n${pText}`;
-            }
-          }
+          const { block: pageBlock } = buildHostPageDataBlock(msg.pageData, 10000);
 
           const hostCtxBlock =
             msg.hostContext && Object.keys(msg.hostContext).length > 0
