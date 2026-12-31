@@ -23,6 +23,7 @@ import { SettingsView } from './components/SettingsView';
 import { NavSection, Sidebar } from './components/Sidebar';
 import { VoiceOrb } from './components/VoiceOrb';
 import { WorkspacePanel } from './components/WorkspacePanel';
+import { apiUrl } from './lib/api';
 import {
   db,
   handleFirestoreError,
@@ -202,7 +203,7 @@ function BouniShell() {
         // Sync active embed configs with runtime backend registry
         if (loadedEmbeds.length > 0) {
           const token = await getIdToken();
-          await fetch('/api/embed/sync', {
+          await fetch(apiUrl('/api/embed/sync'), {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -512,7 +513,7 @@ function BouniShell() {
       await persistMessage(convId, 'user', text, 'text');
 
       const token = await getIdToken();
-      const res = await fetch('/api/chat/stream', {
+      const res = await fetch(apiUrl('/api/chat/stream'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -625,7 +626,7 @@ function BouniShell() {
       const formData = new FormData();
       formData.append('file', file);
 
-      const res = await fetch('/api/documents/ingest', {
+      const res = await fetch(apiUrl('/api/documents/ingest'), {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
         body: formData,
@@ -697,7 +698,7 @@ function BouniShell() {
 
   const handleSemanticSearch = async (searchQuery: string) => {
     const token = await getIdToken();
-    const res = await fetch('/api/rag/search', {
+    const res = await fetch(apiUrl('/api/rag/search'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -731,7 +732,7 @@ function BouniShell() {
     if (focusPrompt?.trim()) {
       formData.append('focusPrompt', focusPrompt.trim());
     }
-    const res = await fetch('/api/files/analyze', {
+    const res = await fetch(apiUrl('/api/files/analyze'), {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
       body: formData,
@@ -747,7 +748,7 @@ function BouniShell() {
     history: Array<{ role: 'user' | 'assistant'; content: string }>
   ) => {
     const token = await getIdToken();
-    const res = await fetch('/api/files/ask', {
+    const res = await fetch(apiUrl('/api/files/ask'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -763,7 +764,7 @@ function BouniShell() {
   const handleSpeakMessage = async (text: string) => {
     try {
       const token = await getIdToken();
-      const res = await fetch('/api/voice/tts', {
+      const res = await fetch(apiUrl('/api/voice/tts'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -787,7 +788,7 @@ function BouniShell() {
     if (!uid) return;
     try {
       const token = await getIdToken();
-      const res = await fetch('/api/tasks/execute', {
+      const res = await fetch(apiUrl('/api/tasks/execute'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -876,7 +877,7 @@ function BouniShell() {
   }) => {
     if (!uid) throw new Error('Not signed in');
     const token = await getIdToken();
-    const keyRes = await fetch('/api/embed/keys', {
+    const keyRes = await fetch(apiUrl('/api/embed/keys'), {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -908,7 +909,7 @@ function BouniShell() {
     const updated = [cfg, ...embedConfigs];
     setEmbedConfigs(updated);
 
-    await fetch('/api/embed/sync', {
+    await fetch(apiUrl('/api/embed/sync'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -936,7 +937,7 @@ function BouniShell() {
     );
     setEmbedConfigs(updated);
     const token = await getIdToken();
-    await fetch('/api/embed/sync', {
+    await fetch(apiUrl('/api/embed/sync'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ configs: updated, chunks: knowledgeChunks }),
@@ -951,7 +952,7 @@ function BouniShell() {
     const updated = embedConfigs.filter((c) => c.configId !== configId);
     setEmbedConfigs(updated);
     const token = await getIdToken();
-    await fetch('/api/embed/sync', {
+    await fetch(apiUrl('/api/embed/sync'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ configs: updated, chunks: knowledgeChunks }),

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { wsUrl } from '../lib/api';
 import type {
   Artifact,
   Citation,
@@ -257,8 +258,7 @@ export function useLiveVoice(callbacks: LiveVoiceCallbacks) {
         outputCtxRef.current = outputCtx;
         nextStartTimeRef.current = outputCtx.currentTime;
 
-        const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const ws = new WebSocket(`${wsProto}//${window.location.host}/ws/live`);
+        const ws = new WebSocket(wsUrl('/ws/live'));
         wsRef.current = ws;
 
         ws.onopen = () => {

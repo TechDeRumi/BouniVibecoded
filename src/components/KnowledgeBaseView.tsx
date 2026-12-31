@@ -11,6 +11,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
+import { apiUrl } from '../lib/api';
 import type { DocumentRecord, KnowledgeChunkRecord } from '../types/bouni';
 
 interface CodeDatasetEntry {
@@ -97,7 +98,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseViewProps> = ({
   const loadCodeStatus = useCallback(async () => {
     try {
       const token = await getIdToken();
-      const res = await fetch('/api/datasets/code-alpaca/status', {
+      const res = await fetch(apiUrl('/api/datasets/code-alpaca/status'), {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
@@ -119,7 +120,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseViewProps> = ({
           limit: String(PAGE_SIZE),
           language,
         });
-        const res = await fetch(`/api/datasets/code-alpaca/browse?${params.toString()}`, {
+        const res = await fetch(apiUrl(`/api/datasets/code-alpaca/browse?${params.toString()}`), {
           headers: { Authorization: `Bearer ${token}` },
         });
         const data = await res.json();
@@ -152,7 +153,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseViewProps> = ({
           language,
           limit: '15',
         });
-        const res = await fetch(`/api/datasets/code-alpaca/search?${params.toString()}`, {
+        const res = await fetch(apiUrl(`/api/datasets/code-alpaca/search?${params.toString()}`), {
           headers: { Authorization: `Bearer ${token}` },
         });
         const data = await res.json();
@@ -187,7 +188,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseViewProps> = ({
     setCodeError(null);
     try {
       const token = await getIdToken();
-      const res = await fetch('/api/datasets/code-alpaca/sync', {
+      const res = await fetch(apiUrl('/api/datasets/code-alpaca/sync'), {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
       });

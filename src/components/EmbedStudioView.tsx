@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Copy, ExternalLink, KeyRound, MessageCircle, Play, Plus, Trash2 } from 'lucide-react';
+import { apiUrl, getEmbedHostUrl } from '../lib/api';
 import type { Citation, DocumentRecord, EmbedConfig } from '../types/bouni';
 
 declare global {
@@ -176,7 +177,7 @@ export const EmbedStudioView: React.FC<EmbedStudioViewProps> = ({
     setSandboxReply(null);
     setSandboxCitations([]);
     try {
-      const res = await fetch('/api/v1/embed/chat', {
+      const res = await fetch(apiUrl('/api/v1/embed/chat'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -206,7 +207,7 @@ export const EmbedStudioView: React.FC<EmbedStudioViewProps> = ({
     }
   };
 
-  const originUrl = typeof window !== 'undefined' ? window.location.origin : 'https://your-bouni-host';
+  const originUrl = getEmbedHostUrl();
   const snippetKeyPlaceholder = newlyIssuedKey || 'YOUR_BOUNI_EMBED_KEY';
 
   const embedSnippet = `<!-- Paste before </body> on any website -->
