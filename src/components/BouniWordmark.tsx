@@ -5,36 +5,33 @@ interface BouniWordmarkProps {
   onClick?: () => void;
 }
 
-const LETTERS: Array<{ char: string; colorClass: string }> = [
-  { char: 'B', colorClass: 'text-[#4285F4] dark:text-[#8AB4F8]' },
-  { char: 'o', colorClass: 'text-[#EA4335] dark:text-[#F28B82]' },
-  { char: 'u', colorClass: 'text-[#FBBC05] dark:text-[#FDD663]' },
-  { char: 'n', colorClass: 'text-[#4285F4] dark:text-[#8AB4F8]' },
-  { char: 'i', colorClass: 'text-[#34A853] dark:text-[#81C995]' },
-];
-
 export const BouniWordmark: React.FC<BouniWordmarkProps> = ({ compact = false, onClick }) => {
   const inner = (
-    <div className={`inline-flex flex-col items-center select-none ${compact ? 'gap-2' : 'gap-3'}`}>
+    <div className={`inline-flex flex-col items-center select-none ${compact ? 'gap-2.5' : 'gap-3.5'}`}>
       <img
-        src="/assets/aistudio/ChatGPT_Image_Aug_22__2026__10_16_56_AM_66c079ad.png"
-        alt="Bouni mascot"
+        src="/bouni-icon.png"
+        alt="Bouni"
         referrerPolicy="no-referrer"
         className={`${
-          compact ? 'h-12' : 'h-16 sm:h-20'
-        } w-auto object-contain rounded-2xl bg-white p-1 transition-transform duration-200 hover:scale-[1.03]`}
+          compact ? 'h-14 w-14' : 'h-20 w-20 sm:h-24 sm:w-24'
+        } object-contain rounded-2xl bg-white transition-transform duration-200 hover:scale-[1.03]`}
       />
       <h1
         aria-label="Bouni"
-        className={`font-display font-semibold tracking-[-0.04em] leading-none flex items-baseline ${
-          compact ? 'text-[44px] sm:text-[52px]' : 'text-[58px] sm:text-[74px] md:text-[84px]'
+        className={`font-display font-bold tracking-[-0.04em] leading-none flex items-baseline text-[#030B21] dark:text-white ${
+          compact ? 'text-[42px] sm:text-[48px]' : 'text-[56px] sm:text-[70px] md:text-[78px]'
         }`}
       >
-        {LETTERS.map((l, idx) => (
-          <span key={`${l.char}_${idx}`} className={l.colorClass}>
-            {l.char}
-          </span>
-        ))}
+        <span>Boun</span>
+        <span className="relative inline-block">
+          <span>ı</span>
+          <span
+            aria-hidden="true"
+            className={`absolute left-1/2 -translate-x-1/2 rounded-full bg-gradient-to-b from-[#00D4FF] to-[#0055FF] ${
+              compact ? 'top-[0.06em] w-[0.22em] h-[0.22em]' : 'top-[0.06em] w-[0.22em] h-[0.22em]'
+            }`}
+          />
+        </span>
       </h1>
     </div>
   );
@@ -44,7 +41,7 @@ export const BouniWordmark: React.FC<BouniWordmarkProps> = ({ compact = false, o
       <button
         type="button"
         onClick={onClick}
-        className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1a73e8] rounded-2xl cursor-pointer"
+        className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0088FF] rounded-2xl cursor-pointer"
         aria-label="Bouni home"
       >
         {inner}

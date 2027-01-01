@@ -273,9 +273,9 @@ export const EmbedStudioView: React.FC<EmbedStudioViewProps> = ({
                 <div className="absolute inset-1 rounded-full bg-gradient-to-tr from-rose-200/50 via-violet-200/55 to-sky-200/60 blur-md" />
                 <div className="relative w-[86px] h-[86px] rounded-full bg-white shadow-sm flex items-center justify-center p-2">
                   <img
-                    src="/assets/aistudio/ChatGPT_Image_Aug_22__2026__10_16_56_AM_66c079ad.png"
-                    alt="Bouni AI"
-                    className="w-full h-full object-contain"
+                    src="/bouni-icon.png"
+                    alt="Bouni"
+                    className="w-full h-full object-contain rounded-full"
                   />
                 </div>
               </div>

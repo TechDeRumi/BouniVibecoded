@@ -14,6 +14,7 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         includeAssets: [
           'favicon.ico',
+          'bouni-icon.png',
           'apple-touch-icon.png',
           'pwa-192x192.png',
           'pwa-512x512.png',
@@ -21,8 +22,8 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'Bouni Call — AI Companion',
-          short_name: 'Bouni Call',
+          name: 'Bouni',
+          short_name: 'Bouni',
           description:
             'Real-time conversational agentic AI companion for mobile, desktop, and web with live voice calls, screen vision, RAG, and coding tools.',
           theme_color: '#ffffff',

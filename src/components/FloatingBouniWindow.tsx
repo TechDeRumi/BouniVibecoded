@@ -40,8 +40,8 @@ interface FloatingBouniWindowProps {
   onOpenFullChat: () => void;
 }
 
-const WIN_W = 332;
-const WIN_H = 448;
+const WIN_W = 336;
+const WIN_H = 456;
 
 function getDocumentPiP(): DocumentPiPAPI | null {
   if (typeof window === 'undefined') return null;
@@ -50,40 +50,62 @@ function getDocumentPiP(): DocumentPiPAPI | null {
   return candidate && typeof candidate.requestWindow === 'function' ? candidate : null;
 }
 
+function isInIframe(): boolean {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
 function copyStylesIntoWindow(targetDoc: Document, isDark: boolean) {
   targetDoc.documentElement.classList.toggle('dark', isDark);
-  targetDoc.title = 'Bouni — Floating Assistant';
+  targetDoc.title = 'Bouni';
 
-  // Copy existing stylesheet links and inline style tags
-  Array.from(document.styleSheets).forEach((sheet) => {
+  // Guaranteed base CSS so the popped-out window never renders collapsed or blank
+  const baseStyle = targetDoc.createElement('style');
+  baseStyle.textContent = `
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      background: ${isDark ? '#202124' : '#ffffff'};
+      color: ${isDark ? '#e8eaed' : '#202124'};
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+  `;
+  targetDoc.head.appendChild(baseStyle);
+
+  // Copy active stylesheets (Vite CSS bundle / Google Fonts / Tailwind)
+  Array.from(document.querySelectorAll('link[rel="stylesheet"], style')).forEach((node) => {
     try {
-      if (sheet.href) {
-        const link = targetDoc.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = sheet.href;
-        targetDoc.head.appendChild(link);
-      } else {
-        const cssRules = Array.from(sheet.cssRules)
-          .map((r) => r.cssText)
-          .join('\n');
-        if (cssRules) {
-          const style = targetDoc.createElement('style');
-          style.textContent = cssRules;
-          targetDoc.head.appendChild(style);
-        }
-      }
+      const clone = node.cloneNode(true) as HTMLElement;
+      targetDoc.head.appendChild(clone);
     } catch {
-      if (sheet.href) {
-        const link = targetDoc.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = sheet.href;
-        targetDoc.head.appendChild(link);
-      }
+      // Skip restricted style node
     }
   });
 
-  targetDoc.body.style.margin = '0';
-  targetDoc.body.style.overflow = 'hidden';
+  // Also serialize any dynamic CSSStyleSheet rules created via CSSOM
+  Array.from(document.styleSheets).forEach((sheet) => {
+    if (sheet.ownerNode && (sheet.ownerNode as HTMLElement).tagName === 'LINK') return;
+    try {
+      const rules = Array.from(sheet.cssRules)
+        .map((r) => r.cssText)
+        .join('\n');
+      if (rules) {
+        const s = targetDoc.createElement('style');
+        s.textContent = rules;
+        targetDoc.head.appendChild(s);
+      }
+    } catch {
+      // Cross-origin stylesheet already cloned via <link>
+    }
+  });
+
   targetDoc.body.className = isDark
     ? 'dark bg-[#202124] text-[#e8eaed] antialiased'
     : 'bg-white text-[#202124] antialiased';
@@ -113,29 +135,72 @@ export const FloatingBouniWindow: React.FC<FloatingBouniWindowProps> = ({
   const [draft, setDraft] = useState('');
   const [pipWindow, setPipWindow] = useState<Window | null>(null);
   const [pipNotice, setPipNotice] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
   const [pos, setPos] = useState<{ x: number; y: number }>(() => {
-    if (typeof window === 'undefined') return { x: 24, y: 24 };
+    if (typeof window === 'undefined') return { x: 24, y: 80 };
     return {
-      x: Math.max(16, window.innerWidth - WIN_W - 24),
+      x: Math.max(12, window.innerWidth - WIN_W - 24),
       y: Math.max(72, window.innerHeight - WIN_H - 24),
     };
   });
 
-  const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(
-    null
-  );
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    moved: boolean;
+    isMin: boolean;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
   const pipSupported = Boolean(getDocumentPiP());
 
-  // Clamp position when window resizes or minimized toggles
   const clampPosition = useCallback((x: number, y: number, isMin: boolean) => {
-    const w = isMin ? 64 : Math.min(WIN_W, window.innerWidth - 16);
-    const h = isMin ? 64 : Math.min(WIN_H, window.innerHeight - 16);
+    const w = isMin ? 60 : Math.min(WIN_W, window.innerWidth - 16);
+    const h = isMin ? 60 : Math.min(WIN_H, window.innerHeight - 16);
     return {
       x: Math.min(Math.max(8, x), Math.max(8, window.innerWidth - w - 8)),
       y: Math.min(Math.max(8, y), Math.max(8, window.innerHeight - h - 8)),
     };
   }, []);
+
+  // Reliable global pointer move / up listeners for mouse, trackpad, and mobile touch
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      const state = dragRef.current;
+      if (!state || e.pointerId !== state.pointerId) return;
+      const dx = e.clientX - state.startX;
+      const dy = e.clientY - state.startY;
+      if (Math.hypot(dx, dy) > 5) {
+        state.moved = true;
+      }
+      setPos(clampPosition(state.origX + dx, state.origY + dy, state.isMin));
+    };
+
+    const onEnd = (e: PointerEvent) => {
+      const state = dragRef.current;
+      if (!state || e.pointerId !== state.pointerId) return;
+      if (state.moved) {
+        suppressClickRef.current = true;
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 120);
+      }
+      dragRef.current = null;
+      setIsDragging(false);
+    };
+
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+    };
+  }, [clampPosition]);
 
   useEffect(() => {
     const onResize = () => setPos((prev) => clampPosition(prev.x, prev.y, minimized));
@@ -143,17 +208,18 @@ export const FloatingBouniWindow: React.FC<FloatingBouniWindowProps> = ({
     return () => window.removeEventListener('resize', onResize);
   }, [clampPosition, minimized]);
 
-  // Keep PiP window dark/light theme synced
+  // Keep PiP window theme synced
   useEffect(() => {
     if (!pipWindow || pipWindow.closed) return;
     const isDark = theme === 'dark';
     pipWindow.document.documentElement.classList.toggle('dark', isDark);
+    pipWindow.document.body.style.background = isDark ? '#202124' : '#ffffff';
+    pipWindow.document.body.style.color = isDark ? '#e8eaed' : '#202124';
     pipWindow.document.body.className = isDark
       ? 'dark bg-[#202124] text-[#e8eaed] antialiased'
       : 'bg-white text-[#202124] antialiased';
   }, [pipWindow, theme]);
 
-  // Clean up PiP window when closed
   useEffect(() => {
     if (!open && pipWindow && !pipWindow.closed) {
       pipWindow.close();
@@ -165,26 +231,32 @@ export const FloatingBouniWindow: React.FC<FloatingBouniWindowProps> = ({
     scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, liveUserCaption, liveAssistantCaption, open, pipWindow]);
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLElement>) => {
+  const startHeaderDrag = (e: React.PointerEvent<HTMLElement>) => {
     if ((e.target as HTMLElement).closest('button')) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    e.preventDefault();
     dragRef.current = {
+      pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
       origX: pos.x,
       origY: pos.y,
+      moved: false,
+      isMin: false,
     };
+    setIsDragging(true);
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
-    if (!dragRef.current) return;
-    const dx = e.clientX - dragRef.current.startX;
-    const dy = e.clientY - dragRef.current.startY;
-    setPos(clampPosition(dragRef.current.origX + dx, dragRef.current.origY + dy, minimized));
-  };
-
-  const handlePointerUp = () => {
-    dragRef.current = null;
+  const startBubbleDrag = (e: React.PointerEvent<HTMLButtonElement>) => {
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: pos.x,
+      origY: pos.y,
+      moved: false,
+      isMin: true,
+    };
+    setIsDragging(true);
   };
 
   const handleTogglePopOut = async () => {
@@ -198,21 +270,28 @@ export const FloatingBouniWindow: React.FC<FloatingBouniWindowProps> = ({
     const pip = getDocumentPiP();
     if (!pip) {
       setPipNotice(
-        'Always-on-top pop-out works in Chrome or Edge. You can still drag this window anywhere.'
+        isInIframe()
+          ? 'Open Bouni in its own Chrome / Edge tab (or installed desktop app) to pop out over other apps.'
+          : 'Always-on-top pop-out works in Chrome or Edge on desktop. You can still drag this window anywhere.'
       );
       return;
     }
 
     try {
-      const win = await pip.requestWindow({ width: 344, height: 484 });
+      const win = await pip.requestWindow({ width: 348, height: 492 });
       copyStylesIntoWindow(win.document, theme === 'dark');
       win.addEventListener('pagehide', () => {
         setPipWindow(null);
       });
+      win.focus();
       setMinimized(false);
       setPipWindow(win);
     } catch {
-      setPipNotice('Could not open pop-out window. Drag this floating window anywhere instead.');
+      setPipNotice(
+        isInIframe()
+          ? 'Preview iframe blocks pop-out windows. Open Bouni directly in Chrome / Edge (or the installed desktop app) and click Pop out.'
+          : 'Pop-out was blocked by the browser. Allow pop-outs for this site or keep dragging this window.'
+      );
     }
   };
 
@@ -237,43 +316,45 @@ export const FloatingBouniWindow: React.FC<FloatingBouniWindowProps> = ({
       : isMuted
       ? 'Muted'
       : 'Listening'
-    : 'Floating';
+    : isPoppedOut
+    ? 'Always on top'
+    : 'Drag header to move';
 
-  const recentMessages = messages.slice(-8);
+  const recentMessages = messages.slice(-10);
 
   const windowBody = (
     <div
       className={`flex flex-col bg-white dark:bg-[#202124] text-[#202124] dark:text-[#e8eaed] overflow-hidden ${
         isPoppedOut
-          ? 'w-screen h-screen'
-          : 'w-[332px] max-w-[calc(100vw-16px)] h-[448px] max-h-[calc(100vh-16px)] rounded-3xl border border-[#dadce0] dark:border-[#3c4043] shadow-[0_12px_40px_rgba(32,33,36,0.26)]'
+          ? 'w-full h-full'
+          : 'w-[336px] max-w-[calc(100vw-16px)] h-[456px] max-h-[calc(100vh-16px)] rounded-3xl border border-[#dadce0] dark:border-[#3c4043] shadow-[0_14px_42px_rgba(3,11,33,0.24)]'
       }`}
     >
       {/* Drag Header */}
       <div
-        onPointerDown={isPoppedOut ? undefined : handlePointerDown}
-        onPointerMove={isPoppedOut ? undefined : handlePointerMove}
-        onPointerUp={isPoppedOut ? undefined : handlePointerUp}
-        className={`px-3.5 py-2.5 flex items-center justify-between gap-2 border-b border-[#dadce0] dark:border-[#3c4043] bg-[#f8f9fa] dark:bg-[#28292c] shrink-0 select-none ${
-          isPoppedOut ? '' : 'cursor-grab active:cursor-grabbing'
+        onPointerDown={isPoppedOut ? undefined : startHeaderDrag}
+        className={`px-3.5 py-2.5 flex items-center justify-between gap-2 border-b border-[#dadce0] dark:border-[#3c4043] bg-[#f8f9fa] dark:bg-[#28292c] shrink-0 select-none touch-none ${
+          isPoppedOut ? '' : isDragging ? 'cursor-grabbing' : 'cursor-grab'
         }`}
       >
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 pointer-events-none">
           <img
-            src="/assets/aistudio/ChatGPT_Image_Aug_22__2026__10_16_56_AM_66c079ad.png"
+            src="/bouni-icon.png"
             alt="Bouni"
             referrerPolicy="no-referrer"
-            className="w-7 h-7 rounded-full object-contain bg-white p-0.5 shrink-0"
+            className="w-7 h-7 rounded-full object-contain bg-white shrink-0"
           />
           <div className="min-w-0">
-            <div className="text-xs font-semibold leading-tight truncate">Bouni</div>
-            <div className="text-[11px] text-[#70757a] dark:text-[#9aa0a6] leading-tight">
+            <div className="text-xs font-bold leading-tight text-[#030B21] dark:text-white truncate">
+              Bouni
+            </div>
+            <div className="text-[10.5px] text-[#70757a] dark:text-[#9aa0a6] leading-tight truncate">
               {statusText}
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-0.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={() => void handleTogglePopOut()}
@@ -281,16 +362,22 @@ export const FloatingBouniWindow: React.FC<FloatingBouniWindowProps> = ({
               isPoppedOut
                 ? 'Dock back inside app'
                 : pipSupported
-                ? 'Pop out always-on-top window'
+                ? 'Pop out above other desktop apps'
                 : 'Always-on-top pop-out (Chrome / Edge)'
             }
             aria-label={isPoppedOut ? 'Dock window' : 'Pop out always-on-top window'}
-            className="w-7 h-7 rounded-full flex items-center justify-center text-[#5f6368] dark:text-[#bdc1c6] hover:bg-[#e8eaed] dark:hover:bg-[#3c4043] transition-colors cursor-pointer"
+            className="h-7 px-2 rounded-full flex items-center gap-1 text-[11px] font-medium bg-[#e8f0fe] text-[#0055FF] dark:bg-[#0088FF]/20 dark:text-[#66CCFF] hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
           >
             {isPoppedOut ? (
-              <Minimize2 className="w-3.5 h-3.5" />
+              <>
+                <Minimize2 className="w-3 h-3" />
+                <span>Dock</span>
+              </>
             ) : (
-              <ExternalLink className="w-3.5 h-3.5" />
+              <>
+                <ExternalLink className="w-3 h-3" />
+                <span>Pop out</span>
+              </>
             )}
           </button>
 
@@ -307,7 +394,10 @@ export const FloatingBouniWindow: React.FC<FloatingBouniWindowProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setMinimized(true)}
+                onClick={() => {
+                  setMinimized(true);
+                  setPos((prev) => clampPosition(prev.x, prev.y, true));
+                }}
                 title="Minimize to bubble"
                 aria-label="Minimize floating window"
                 className="w-7 h-7 rounded-full flex items-center justify-center text-[#5f6368] dark:text-[#bdc1c6] hover:bg-[#e8eaed] dark:hover:bg-[#3c4043] transition-colors cursor-pointer"
@@ -337,12 +427,12 @@ export const FloatingBouniWindow: React.FC<FloatingBouniWindowProps> = ({
       </div>
 
       {pipNotice && (
-        <div className="px-3.5 py-2 text-[11px] bg-[#e8f0fe] text-[#1967d2] dark:bg-[#1a73e8]/15 dark:text-[#8ab4f8] flex items-center justify-between gap-2 shrink-0">
+        <div className="px-3.5 py-2 text-[11px] leading-snug bg-[#e8f0fe] text-[#030B21] dark:bg-[#0088FF]/15 dark:text-[#ccebff] flex items-start justify-between gap-2 shrink-0 border-b border-[#dadce0]/60 dark:border-[#3c4043]">
           <span>{pipNotice}</span>
           <button
             type="button"
             onClick={() => setPipNotice(null)}
-            className="underline shrink-0 cursor-pointer"
+            className="underline shrink-0 cursor-pointer font-medium"
           >
             OK
           </button>
@@ -400,11 +490,11 @@ export const FloatingBouniWindow: React.FC<FloatingBouniWindowProps> = ({
               ariaLabel="Start voice call with Bouni"
             />
             <div className="space-y-1">
-              <p className="text-xs font-medium text-[#202124] dark:text-[#e8eaed]">
+              <p className="text-xs font-semibold text-[#030B21] dark:text-white">
                 Bouni is floating with you
               </p>
               <p className="text-[11px] text-[#70757a] dark:text-[#9aa0a6] leading-relaxed">
-                Ask anything or tap the mic for live voice while you browse or work.
+                Drag the header to move anywhere, ask a quick question, or click Pop out on desktop Chrome / Edge to float over other apps.
               </p>
             </div>
           </div>
@@ -419,7 +509,7 @@ export const FloatingBouniWindow: React.FC<FloatingBouniWindowProps> = ({
                 <div
                   className={`max-w-[88%] rounded-2xl px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap break-words ${
                     isUser
-                      ? 'bg-[#1a73e8] text-white'
+                      ? 'bg-[#0066FF] text-white'
                       : 'bg-[#f1f3f4] dark:bg-[#303134] text-[#202124] dark:text-[#e8eaed]'
                   }`}
                 >
@@ -460,7 +550,7 @@ export const FloatingBouniWindow: React.FC<FloatingBouniWindowProps> = ({
             className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
               isVoiceConnected
                 ? 'text-[#d93025] bg-[#fce8e6] dark:bg-[#ea4335]/20 dark:text-[#f28b82]'
-                : 'text-[#4285f4] dark:text-[#8ab4f8] hover:bg-[#e8eaed] dark:hover:bg-[#3c4043]'
+                : 'text-[#0066FF] dark:text-[#66CCFF] hover:bg-[#e8eaed] dark:hover:bg-[#3c4043]'
             }`}
           >
             <Mic className="w-3.5 h-3.5" />
@@ -469,7 +559,7 @@ export const FloatingBouniWindow: React.FC<FloatingBouniWindowProps> = ({
             type="submit"
             disabled={!draft.trim() || isSendingText}
             aria-label="Send"
-            className="w-7 h-7 rounded-full flex items-center justify-center bg-[#1a73e8] hover:bg-[#1765cc] disabled:opacity-40 text-white shrink-0 transition-colors cursor-pointer"
+            className="w-7 h-7 rounded-full flex items-center justify-center bg-[#0066FF] hover:bg-[#0055dd] disabled:opacity-40 text-white shrink-0 transition-colors cursor-pointer"
           >
             <Send className="w-3.5 h-3.5" />
           </button>
@@ -478,40 +568,39 @@ export const FloatingBouniWindow: React.FC<FloatingBouniWindowProps> = ({
     </div>
   );
 
-  // If popped out into OS Always-On-Top Document PiP window
+  // Real OS-level Always-On-Top Document PiP window
   if (isPoppedOut && pipWindow) {
     return createPortal(windowBody, pipWindow.document.body);
   }
 
-  // Minimized draggable floating bubble
+  // Minimized draggable floating icon bubble (both drag and tap work cleanly!)
   if (minimized) {
     return (
-      <div
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        style={{ left: pos.x, top: pos.y }}
-        className="fixed z-50 touch-none"
-      >
+      <div style={{ left: pos.x, top: pos.y }} className="fixed z-50">
         <button
           type="button"
+          onPointerDown={startBubbleDrag}
           onClick={() => {
+            if (suppressClickRef.current) return;
             setMinimized(false);
             setPos((prev) => clampPosition(prev.x, prev.y, false));
           }}
-          title="Restore floating Bouni window"
+          title="Drag to move or tap to open Bouni"
           aria-label="Restore floating Bouni window"
-          className={`w-14 h-14 rounded-full bg-white dark:bg-[#303134] border shadow-[0_6px_22px_rgba(32,33,36,0.28)] flex items-center justify-center transition-transform hover:scale-105 cursor-pointer ${
+          className={`w-15 h-15 rounded-full bg-white border shadow-[0_6px_24px_rgba(3,11,33,0.28)] flex items-center justify-center touch-none select-none transition-transform ${
+            isDragging ? 'cursor-grabbing scale-105' : 'cursor-grab hover:scale-105'
+          } ${
             isVoiceConnected
-              ? 'border-[#1a73e8] ring-2 ring-[#1a73e8]/30'
-              : 'border-[#dadce0] dark:border-[#5f6368]'
+              ? 'border-[#00A8FF] ring-2 ring-[#00A8FF]/35'
+              : 'border-[#dadce0]'
           }`}
         >
           <img
-            src="/assets/aistudio/ChatGPT_Image_Aug_22__2026__10_16_56_AM_66c079ad.png"
+            src="/bouni-icon.png"
             alt="Bouni"
             referrerPolicy="no-referrer"
-            className="w-10 h-10 rounded-full object-contain bg-white p-0.5 pointer-events-none"
+            draggable={false}
+            className="w-11 h-11 rounded-full object-contain pointer-events-none select-none"
           />
         </button>
       </div>
@@ -520,7 +609,7 @@ export const FloatingBouniWindow: React.FC<FloatingBouniWindowProps> = ({
 
   // Full draggable in-app floating window
   return (
-    <div style={{ left: pos.x, top: pos.y }} className="fixed z-50 touch-none">
+    <div style={{ left: pos.x, top: pos.y }} className="fixed z-50">
       {windowBody}
     </div>
   );

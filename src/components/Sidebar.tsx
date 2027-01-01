@@ -82,15 +82,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <aside className="w-[272px] h-full flex flex-col bg-white dark:bg-[#202124] border-r border-[#dadce0] dark:border-[#3c4043] text-[#202124] dark:text-[#e8eaed] shrink-0">
       {/* Header */}
       <div className="px-4 py-3 flex items-center justify-between border-b border-[#dadce0] dark:border-[#3c4043] bg-white dark:bg-[#202124]">
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0">
           <img
-            src="/assets/aistudio/ChatGPT_Image_Aug_22__2026__10_16_56_AM_66c079ad.png"
-            alt="Bouni Call"
+            src="/bouni-icon.png"
+            alt="Bouni"
             referrerPolicy="no-referrer"
-            className="h-10 w-auto object-contain rounded-lg bg-white px-1 py-0.5 shrink-0"
+            className="h-9 w-9 object-contain rounded-xl bg-white shrink-0"
           />
-          <span className="font-display font-medium text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0">
-            Call
+          <span className="font-display font-bold text-base tracking-tight text-[#030B21] dark:text-white whitespace-nowrap shrink-0">
+            Bouni
           </span>
         </div>
         <button
