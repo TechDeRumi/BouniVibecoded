@@ -11,18 +11,20 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { Menu, PanelRight, Sun, Moon } from 'lucide-react';
+import { FileUp, Menu, Mic, Moon, PanelRight, Search, Sun } from 'lucide-react';
 import { AgentsTasksView } from './components/AgentsTasksView';
 import { AnalyzeFilesView } from './components/AnalyzeFilesView';
+import { BouniAppLauncher } from './components/BouniAppLauncher';
+import { BouniWordmark } from './components/BouniWordmark';
 import { ConversationStage } from './components/ConversationStage';
 import { EmbedStudioView } from './components/EmbedStudioView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { KnowledgeBaseView } from './components/KnowledgeBaseView';
 import { MemoryManagerView } from './components/MemoryManagerView';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { SettingsView } from './components/SettingsView';
 import { NavSection, Sidebar } from './components/Sidebar';
-import { VoiceOrb } from './components/VoiceOrb';
 import { WorkspacePanel } from './components/WorkspacePanel';
 import { apiUrl } from './lib/api';
 import {
@@ -67,9 +69,13 @@ function BouniShell() {
 
   const [activeSection, setActiveSection] = useState<NavSection>('workspace');
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
-  const [workspaceOpen, setWorkspaceOpen] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1280 : true
-  );
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [guestPrompt, setGuestPrompt] = useState('');
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [pendingAction, setPendingAction] = useState<{
+    prompt?: string;
+    voice?: boolean;
+  } | null>(null);
   const [bannerError, setBannerError] = useState<string | null>(null);
 
   // Core state backed by Firestore
@@ -197,8 +203,31 @@ function BouniShell() {
         setIntegrations(intSnap.docs.map((d) => d.data() as IntegrationRecord));
         setEmbedConfigs(loadedEmbeds);
 
-        if (loadedConvs.length > 0 && !activeConversationId) {
-          setActiveConversationId(loadedConvs[0].conversationId);
+        // Execute any prompt, voice call, section, or language intent chosen on the signed-out home page
+        try {
+          const pendingLang = sessionStorage.getItem('bouni_pending_lang') as SupportedLanguage | null;
+          if (pendingLang && ['en', 'ur', 'ps', 'hno'].includes(pendingLang)) {
+            sessionStorage.removeItem('bouni_pending_lang');
+            setLanguage(pendingLang);
+          }
+          const pendingSection = sessionStorage.getItem('bouni_pending_section') as NavSection | null;
+          if (pendingSection) {
+            sessionStorage.removeItem('bouni_pending_section');
+            setActiveSection(pendingSection);
+          }
+          const pendingVoice = sessionStorage.getItem('bouni_pending_voice');
+          const pendingPrompt = sessionStorage.getItem('bouni_pending_prompt');
+          if (pendingVoice) {
+            sessionStorage.removeItem('bouni_pending_voice');
+            setActiveSection('workspace');
+            setPendingAction({ voice: true });
+          } else if (pendingPrompt) {
+            sessionStorage.removeItem('bouni_pending_prompt');
+            setActiveSection('workspace');
+            setPendingAction({ prompt: pendingPrompt });
+          }
+        } catch {
+          // Ignore storage access errors
         }
 
         // Sync active embed configs with runtime backend registry
@@ -617,6 +646,17 @@ function BouniShell() {
     }
   };
 
+  useEffect(() => {
+    if (!pendingAction || !uid) return;
+    const action = pendingAction;
+    setPendingAction(null);
+    if (action.voice) {
+      void handleStartVoice();
+    } else if (action.prompt) {
+      void handleSendText(action.prompt);
+    }
+  }, [pendingAction, uid]);
+
   // Document RAG Upload
   const handleUploadDocument = async (file: File) => {
     if (!uid) return;
@@ -1003,92 +1043,262 @@ function BouniShell() {
     [activeTasks]
   );
 
+  const triggerGuestSignIn = (intent?: {
+    prompt?: string;
+    voice?: boolean;
+    section?: NavSection;
+    lang?: SupportedLanguage;
+  }) => {
+    try {
+      if (intent?.prompt?.trim()) {
+        sessionStorage.setItem('bouni_pending_prompt', intent.prompt.trim());
+      }
+      if (intent?.voice) {
+        sessionStorage.setItem('bouni_pending_voice', '1');
+      }
+      if (intent?.section) {
+        sessionStorage.setItem('bouni_pending_section', intent.section);
+      }
+      if (intent?.lang) {
+        sessionStorage.setItem('bouni_pending_lang', intent.lang);
+      }
+    } catch {
+      // Ignore storage errors in restricted contexts
+    }
+    void signInWithGoogle();
+  };
+
   // Auth Loading Gate
   if (!authReady) {
     return (
-      <div className="h-screen flex items-center justify-center bg-white dark:bg-[#090A0F] text-slate-900 dark:text-slate-100">
+      <div className="h-screen flex items-center justify-center bg-white dark:bg-[#202124] text-[#202124] dark:text-[#e8eaed]">
         <div className="flex flex-col items-center gap-4">
-          <img
-            src="/assets/aistudio/ChatGPT_Image_Aug_22__2026__10_16_56_AM_66c079ad.png"
-            alt="Bouni Call"
-            referrerPolicy="no-referrer"
-            className="h-16 w-auto object-contain rounded-xl bg-white p-1"
-          />
-          <p className="text-sm text-slate-500 dark:text-slate-400">Initializing Bouni Call...</p>
+          <BouniWordmark compact />
         </div>
       </div>
     );
   }
 
-  // Unauthenticated Welcome Gate
+  // Unauthenticated Welcome Gate — Google Search Homepage Layout
   if (!user) {
+    const guestLangs: Array<{ code: SupportedLanguage; label: string }> = [
+      { code: 'en', label: 'English' },
+      { code: 'ur', label: 'اردو' },
+      { code: 'ps', label: 'پښتو' },
+      { code: 'hno', label: 'ہندکو' },
+    ];
+
     return (
-      <div className="min-h-screen flex flex-col bg-white dark:bg-[#090A0F] text-slate-900 dark:text-slate-100">
-        <header className="px-6 py-3 flex items-center justify-between border-b border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#090A0F]">
-          <div className="flex items-center gap-2">
-            <img
-              src="/assets/aistudio/ChatGPT_Image_Aug_22__2026__10_16_56_AM_66c079ad.png"
-              alt="Bouni Call"
-              referrerPolicy="no-referrer"
-              className="h-10 w-auto object-contain rounded-lg bg-white px-1 py-0.5"
-            />
-            <span className="font-display font-medium text-sm text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0">
-              Call
-            </span>
+      <div className="min-h-screen flex flex-col bg-white dark:bg-[#202124] text-[#202124] dark:text-[#e8eaed]">
+        {/* Quiet Google-style Top Bar */}
+        <header className="px-5 py-3 flex items-center justify-between gap-4 shrink-0">
+          <div className="flex items-center gap-5 text-[14px] text-[#202124] dark:text-[#e8eaed]">
+            <button
+              type="button"
+              onClick={() => triggerGuestSignIn({ voice: true })}
+              className="hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Voice
+            </button>
+            <button
+              type="button"
+              onClick={() => triggerGuestSignIn({ section: 'analyze' })}
+              className="hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Files
+            </button>
+            <button
+              type="button"
+              onClick={() => triggerGuestSignIn({ section: 'embed' })}
+              className="hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Embed
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label="Toggle theme"
-            className="p-2 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
-          >
-            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </button>
+
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label="Toggle theme"
+              className="w-10 h-10 rounded-full flex items-center justify-center text-[#5f6368] dark:text-[#e8eaed] hover:bg-[#f1f3f4] dark:hover:bg-[#303134] transition-colors cursor-pointer"
+            >
+              {theme === 'dark' ? <Sun className="w-[18px] h-[18px]" /> : <Moon className="w-[18px] h-[18px]" />}
+            </button>
+
+            <BouniAppLauncher
+              onSelectSection={(sec) => triggerGuestSignIn({ section: sec })}
+            />
+
+            <button
+              type="button"
+              onClick={() => triggerGuestSignIn()}
+              className="h-[38px] px-5 rounded-full bg-[#1a73e8] hover:bg-[#1765cc] text-white text-[14px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Sign in
+            </button>
+          </div>
         </header>
 
-        <main className="flex-1 flex items-center justify-center p-6 bg-white dark:bg-[#090A0F]">
-          <div className="max-w-xl w-full text-center space-y-8">
-            <div className="flex items-center justify-center gap-6">
-              <img
-                src="/assets/aistudio/ChatGPT_Image_Aug_22__2026__10_16_56_AM_66c079ad.png"
-                alt="Bouni Call Mascot and Logo"
-                referrerPolicy="no-referrer"
-                className="h-28 w-auto object-contain rounded-2xl bg-white p-2 border border-slate-200/80"
-              />
-              <VoiceOrb state="idle" onClick={signInWithGoogle} />
+        {/* Centered Iconic Search Hero */}
+        <main className="flex-1 flex flex-col items-center justify-center px-5 pb-16 sm:pb-24">
+          <div className="w-full max-w-[584px] flex flex-col items-center">
+            <div className="mb-7">
+              <BouniWordmark />
             </div>
-            <div className="space-y-3">
-              <h1 className="text-3xl sm:text-4xl font-semibold font-display tracking-tight text-balance">
-                Talk to AI. Let AI think, understand, and get things done.
-              </h1>
-              <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
-                Real-time duplex voice intelligence, private RAG knowledge base, specialized multi-agent execution, and embeddable assistant SDK.
-              </p>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                triggerGuestSignIn({ prompt: guestPrompt });
+              }}
+              className="w-full"
+            >
+              <div className="flex items-center gap-2 h-[48px] px-4 rounded-full bg-white dark:bg-[#303134] border border-[#dfe1e5] dark:border-[#5f6368] hover:shadow-[0_1px_6px_rgba(32,33,36,0.22)] focus-within:shadow-[0_1px_6px_rgba(32,33,36,0.24)] focus-within:border-transparent transition-shadow duration-150">
+                <Search className="w-[18px] h-[18px] text-[#9aa0a6] shrink-0" />
+                <input
+                  type="text"
+                  value={guestPrompt}
+                  onChange={(e) => setGuestPrompt(e.target.value)}
+                  placeholder="Ask Bouni anything, speak, or paste a task..."
+                  aria-label="Ask Bouni"
+                  className="flex-1 min-w-0 bg-transparent text-[15px] text-[#202124] dark:text-[#e8eaed] placeholder:text-[#70757a] dark:placeholder:text-[#9aa0a6] focus:outline-none"
+                />
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => triggerGuestSignIn({ section: 'analyze' })}
+                    title="Upload or analyze files"
+                    aria-label="Upload or analyze files"
+                    className="w-8 h-8 rounded-full flex items-center justify-center text-[#5f6368] dark:text-[#bdc1c6] hover:bg-[#f1f3f4] dark:hover:bg-[#3c4043] transition-colors cursor-pointer"
+                  >
+                    <FileUp className="w-[18px] h-[18px]" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => triggerGuestSignIn({ voice: true })}
+                    title="Talk to Bouni live"
+                    aria-label="Start live voice conversation"
+                    className="w-8 h-8 rounded-full flex items-center justify-center text-[#4285f4] dark:text-[#8ab4f8] hover:bg-[#f1f3f4] dark:hover:bg-[#3c4043] transition-colors cursor-pointer"
+                  >
+                    <Mic className="w-[19px] h-[19px]" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="submit"
+                  className="h-[36px] px-4 rounded-[4px] bg-[#f8f9fa] dark:bg-[#303134] border border-[#f8f9fa] dark:border-[#303134] hover:border-[#dadce0] dark:hover:border-[#5f6368] hover:shadow-[0_1px_1px_rgba(0,0,0,0.08)] text-[14px] text-[#3c4043] dark:text-[#e8eaed] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Ask Bouni
+                </button>
+                <button
+                  type="button"
+                  onClick={() => triggerGuestSignIn({ voice: true })}
+                  className="h-[36px] px-4 rounded-[4px] bg-[#f8f9fa] dark:bg-[#303134] border border-[#f8f9fa] dark:border-[#303134] hover:border-[#dadce0] dark:hover:border-[#5f6368] hover:shadow-[0_1px_1px_rgba(0,0,0,0.08)] text-[14px] text-[#3c4043] dark:text-[#e8eaed] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Start Voice Call
+                </button>
+              </div>
+            </form>
+
+            <div className="mt-7 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[13px] text-[#4d5156] dark:text-[#bdc1c6]">
+              <span>Bouni offered in:</span>
+              {guestLangs.map((opt) => (
+                <button
+                  key={opt.code}
+                  type="button"
+                  onClick={() => {
+                    setLanguage(opt.code);
+                    triggerGuestSignIn({ lang: opt.code });
+                  }}
+                  className={`hover:underline cursor-pointer ${
+                    language === opt.code
+                      ? 'text-[#1a0dab] dark:text-[#8ab4f8] font-medium'
+                      : 'text-[#1a0dab] dark:text-[#8ab4f8]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
 
             {authError && (
-              <p className="text-xs text-red-500 bg-red-500/10 border border-red-500/30 rounded-lg p-3">
+              <p className="mt-6 w-full text-center text-xs text-[#c5221f] dark:text-[#f28b82] bg-[#fce8e6] dark:bg-[#ea4335]/15 border border-[#ea4335]/30 rounded-lg px-4 py-2.5">
                 {authError}
               </p>
             )}
+          </div>
+        </main>
 
-            <div>
+        {/* Quiet Google-style Footer */}
+        <footer className="bg-[#f2f2f2] dark:bg-[#171717] text-[13px] text-[#70757a] dark:text-[#9aa0a6] shrink-0">
+          <div className="px-6 py-3 border-b border-[#dadce0] dark:border-[#3c4043]">
+            <span>Bouni Call</span>
+          </div>
+          <div className="px-6 py-3 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
               <button
                 type="button"
-                onClick={() => void signInWithGoogle()}
-                className="px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium transition-colors cursor-pointer"
+                onClick={() => triggerGuestSignIn({ voice: true })}
+                className="hover:underline cursor-pointer whitespace-nowrap"
               >
-                Continue with Google
+                Live Voice
+              </button>
+              <button
+                type="button"
+                onClick={() => triggerGuestSignIn({ section: 'analyze' })}
+                className="hover:underline cursor-pointer whitespace-nowrap"
+              >
+                Analyze Files
+              </button>
+              <button
+                type="button"
+                onClick={() => triggerGuestSignIn({ section: 'knowledge' })}
+                className="hover:underline cursor-pointer whitespace-nowrap"
+              >
+                Knowledge Base
+              </button>
+              <button
+                type="button"
+                onClick={() => triggerGuestSignIn({ section: 'embed' })}
+                className="hover:underline cursor-pointer whitespace-nowrap"
+              >
+                Embed SDK
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
+              <PWAInstallButton variant="link" />
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="hover:underline cursor-pointer whitespace-nowrap"
+              >
+                {theme === 'dark' ? 'Light mode' : 'Dark mode'}
+              </button>
+              <button
+                type="button"
+                onClick={() => triggerGuestSignIn()}
+                className="hover:underline cursor-pointer whitespace-nowrap"
+              >
+                Sign in
               </button>
             </div>
           </div>
-        </main>
+        </footer>
       </div>
     );
   }
 
+  const isWorkspaceEmptyHome =
+    activeSection === 'workspace' &&
+    messages.length === 0 &&
+    !liveVoice.isConnected &&
+    !liveVoice.isConnecting;
+
   return (
-    <div className="h-screen flex overflow-hidden bg-white dark:bg-[#090A0F] text-slate-900 dark:text-slate-100">
+    <div className="h-screen flex overflow-hidden bg-white dark:bg-[#202124] text-[#202124] dark:text-[#e8eaed]">
       <Sidebar
         activeSection={activeSection}
         onSelectSection={setActiveSection}
@@ -1113,45 +1323,149 @@ function BouniShell() {
       />
 
       <div className="flex-1 flex flex-col min-w-0 h-full">
-        {/* Top Mobile/Workspace Bar */}
-        <header className="h-13 px-4 border-b border-slate-200 dark:border-slate-800/80 flex items-center justify-between gap-4 shrink-0 bg-white dark:bg-[#090A0F]">
+        {/* Top Bar — whisper-quiet on empty home like Google Search */}
+        <header
+          className={`h-14 px-4 sm:px-5 flex items-center justify-between gap-4 shrink-0 bg-white dark:bg-[#202124] ${
+            isWorkspaceEmptyHome ? '' : 'border-b border-[#dadce0] dark:border-[#3c4043]'
+          }`}
+        >
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setSidebarMobileOpen(true)}
               aria-label="Open menu"
-              className="lg:hidden p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="w-10 h-10 rounded-full flex items-center justify-center text-[#5f6368] dark:text-[#e8eaed] hover:bg-[#f1f3f4] dark:hover:bg-[#303134] transition-colors shrink-0 cursor-pointer"
             >
-              <Menu className="w-4 h-4" />
+              <Menu className="w-5 h-5" />
             </button>
-            <span className="text-sm font-medium text-slate-800 dark:text-slate-200 truncate">
-              {activeSection === 'workspace'
-                ? conversations.find((c) => c.conversationId === activeConversationId)?.title ||
-                  'New Conversation'
-                : activeSection === 'analyze'
-                ? 'Analyze Docs & Files'
-                : activeSection === 'knowledge'
-                ? 'Knowledge Base'
-                : activeSection === 'memory'
-                ? 'Personal AI Brain'
-                : activeSection === 'agents'
-                ? 'Agents & Tasks'
-                : activeSection === 'embed'
-                ? 'Embed Studio'
-                : 'Settings'}
-            </span>
+
+            {isWorkspaceEmptyHome ? (
+              <div className="hidden sm:flex items-center gap-5 text-[14px] text-[#202124] dark:text-[#e8eaed]">
+                <button
+                  type="button"
+                  onClick={() => setActiveSection('analyze')}
+                  className="hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Files
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveSection('embed')}
+                  className="hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Embed
+                </button>
+              </div>
+            ) : (
+              <span className="text-sm font-medium text-[#202124] dark:text-[#e8eaed] truncate">
+                {activeSection === 'workspace'
+                  ? conversations.find((c) => c.conversationId === activeConversationId)?.title ||
+                    'New Conversation'
+                  : activeSection === 'analyze'
+                  ? 'Analyze Docs & Files'
+                  : activeSection === 'knowledge'
+                  ? 'Knowledge Base'
+                  : activeSection === 'memory'
+                  ? 'Personal AI Brain'
+                  : activeSection === 'agents'
+                  ? 'Agents & Tasks'
+                  : activeSection === 'embed'
+                  ? 'Embed Studio'
+                  : 'Settings'}
+              </span>
+            )}
           </div>
 
-          {activeSection === 'workspace' && (
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {activeSection === 'workspace' && !isWorkspaceEmptyHome && (
+              <button
+                type="button"
+                onClick={() => setWorkspaceOpen((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#dadce0] dark:border-[#5f6368] text-xs font-medium text-[#3c4043] dark:text-[#e8eaed] hover:bg-[#f1f3f4] dark:hover:bg-[#303134] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <PanelRight className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">
+                  {workspaceOpen ? 'Hide Workspace' : 'Workspace'}
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => setWorkspaceOpen((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
+              onClick={toggleTheme}
+              aria-label="Toggle theme"
+              className="w-10 h-10 rounded-full flex items-center justify-center text-[#5f6368] dark:text-[#e8eaed] hover:bg-[#f1f3f4] dark:hover:bg-[#303134] transition-colors cursor-pointer"
             >
-              <PanelRight className="w-3.5 h-3.5" />
-              <span>{workspaceOpen ? 'Hide Workspace' : 'Show Workspace'}</span>
+              {theme === 'dark' ? <Sun className="w-[18px] h-[18px]" /> : <Moon className="w-[18px] h-[18px]" />}
             </button>
-          )}
+
+            <BouniAppLauncher
+              activeSection={activeSection}
+              onSelectSection={setActiveSection}
+            />
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setProfileMenuOpen((v) => !v)}
+                aria-label="Account menu"
+                aria-expanded={profileMenuOpen}
+                className="w-9 h-9 rounded-full overflow-hidden border border-[#dadce0] dark:border-[#5f6368] flex items-center justify-center bg-[#e8f0fe] text-[#1a73e8] dark:bg-[#1a73e8]/25 dark:text-[#8ab4f8] text-sm font-semibold cursor-pointer"
+              >
+                {profile?.profileImage ? (
+                  <img
+                    src={profile.profileImage}
+                    alt={profile.name}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  (profile?.name || 'B').charAt(0).toUpperCase()
+                )}
+              </button>
+
+              {profileMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-40"
+                    onClick={() => setProfileMenuOpen(false)}
+                  />
+                  <div className="absolute right-0 mt-2 w-64 rounded-2xl bg-[#e9eef6] dark:bg-[#28292c] p-3 shadow-[0_8px_28px_rgba(32,33,36,0.18)] border border-[#dadce0]/70 dark:border-[#3c4043] z-50 space-y-2.5">
+                    <div className="rounded-xl bg-white dark:bg-[#202124] px-3.5 py-3 text-center">
+                      <div className="text-sm font-medium text-[#202124] dark:text-[#e8eaed] truncate">
+                        {profile?.name || 'Bouni User'}
+                      </div>
+                      <div className="text-xs text-[#70757a] dark:text-[#9aa0a6] truncate">
+                        {profile?.email || ''}
+                      </div>
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileMenuOpen(false);
+                          setActiveSection('settings');
+                        }}
+                        className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-[#3c4043] dark:text-[#e8eaed] hover:bg-white dark:hover:bg-[#303134] cursor-pointer"
+                      >
+                        Settings
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileMenuOpen(false);
+                          void logout();
+                        }}
+                        className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-[#c5221f] dark:text-[#f28b82] hover:bg-white dark:hover:bg-[#303134] cursor-pointer"
+                      >
+                        Sign out
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
         </header>
 
         {bannerError && (

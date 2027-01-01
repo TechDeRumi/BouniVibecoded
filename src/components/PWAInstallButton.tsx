@@ -3,7 +3,7 @@ import { Download, MonitorSmartphone, Share, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
-  variant?: 'sidebar' | 'settings';
+  variant?: 'sidebar' | 'settings' | 'link';
 }
 
 export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'sidebar' }) => {
@@ -39,6 +39,14 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 's
         >
           <Download className="w-3.5 h-3.5" />
           <span>{isInstallable ? 'Install Bouni App' : isIOS ? 'Install on iPhone / iPad' : 'Install App'}</span>
+        </button>
+      ) : variant === 'link' ? (
+        <button
+          type="button"
+          onClick={handleClick}
+          className="text-[13px] text-[#70757a] dark:text-[#9aa0a6] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          Install App
         </button>
       ) : (
         <button
