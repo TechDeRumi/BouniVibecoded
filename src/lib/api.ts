@@ -28,6 +28,12 @@ export function getEmbedHostUrl(): string {
   return 'https://your-bouni-host';
 }
 
+export function isSplitHostMissingBackend(): boolean {
+  if (BACKEND_BASE_URL || typeof window === 'undefined') return false;
+  const host = window.location.hostname.toLowerCase();
+  return host.endsWith('.vercel.app');
+}
+
 export function wsUrl(path: string): string {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   if (BACKEND_BASE_URL) {

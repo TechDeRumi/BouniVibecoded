@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { wsUrl } from '../lib/api';
+import { isSplitHostMissingBackend, wsUrl } from '../lib/api';
 import type {
   Artifact,
   Citation,
@@ -42,6 +42,36 @@ interface StartCallConfig {
     content: string;
     embedding: number[];
   }>;
+}
+
+function downsampleTo16kHz(float32: Float32Array, sourceRate: number): Float32Array {
+  if (!sourceRate || sourceRate === 16000) return float32;
+  const ratio = sourceRate / 16000;
+  const newLength = Math.max(1, Math.round(float32.length / ratio));
+  const result = new Float32Array(newLength);
+  for (let i = 0; i < newLength; i++) {
+    const start = Math.floor(i * ratio);
+    const end = Math.min(float32.length, Math.floor((i + 1) * ratio));
+    let sum = 0;
+    let count = 0;
+    for (let j = start; j < end; j++) {
+      sum += float32[j];
+      count++;
+    }
+    result[i] = count > 0 ? sum / count : float32[Math.min(start, float32.length - 1)] || 0;
+  }
+  return result;
+}
+
+function createAudioContextSafe(targetSampleRate: number): AudioContext {
+  const Ctx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  try {
+    return new Ctx({ sampleRate: targetSampleRate });
+  } catch {
+    return new Ctx();
+  }
 }
 
 function float32ToInt16Base64(float32: Float32Array): string {
@@ -99,6 +129,9 @@ export function useLiveVoice(callbacks: LiveVoiceCallbacks) {
   const assistantTranscriptBufRef = useRef('');
   const screenIntervalRef = useRef<number | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
+  const heartbeatIntervalRef = useRef<number | null>(null);
+  const connectTimeoutRef = useRef<number | null>(null);
+  const userEndedRef = useRef(false);
   const callbacksRef = useRef(callbacks);
   callbacksRef.current = callbacks;
 
@@ -147,6 +180,15 @@ export function useLiveVoice(callbacks: LiveVoiceCallbacks) {
   }, []);
 
   const endCall = useCallback(() => {
+    userEndedRef.current = true;
+    if (heartbeatIntervalRef.current) {
+      window.clearInterval(heartbeatIntervalRef.current);
+      heartbeatIntervalRef.current = null;
+    }
+    if (connectTimeoutRef.current) {
+      window.clearTimeout(connectTimeoutRef.current);
+      connectTimeoutRef.current = null;
+    }
     flushTranscriptBuffers();
     stopScreenShare();
     clearPlaybackQueue();
@@ -172,12 +214,15 @@ export function useLiveVoice(callbacks: LiveVoiceCallbacks) {
       outputCtxRef.current = null;
     }
     if (wsRef.current) {
+      const activeWs = wsRef.current;
+      wsRef.current = null;
       try {
-        wsRef.current.close();
+        if (activeWs.readyState === WebSocket.OPEN || activeWs.readyState === WebSocket.CONNECTING) {
+          activeWs.close(1000, 'Client ended call');
+        }
       } catch {
         // ignore
       }
-      wsRef.current = null;
     }
     setIsConnected(false);
     setIsConnecting(false);
@@ -237,6 +282,15 @@ export function useLiveVoice(callbacks: LiveVoiceCallbacks) {
   const startCall = useCallback(
     async (config: StartCallConfig) => {
       if (isConnected || isConnecting) return;
+
+      if (isSplitHostMissingBackend()) {
+        callbacksRef.current.onError(
+          'Live voice WebSocket requires VITE_BACKEND_URL pointing to your Railway backend (Vercel does not support WebSockets). Add it in Vercel Environment Variables and redeploy.'
+        );
+        return;
+      }
+
+      userEndedRef.current = false;
       setIsConnecting(true);
 
       try {
@@ -252,38 +306,104 @@ export function useLiveVoice(callbacks: LiveVoiceCallbacks) {
         });
         micStreamRef.current = stream;
 
-        const inputCtx = new AudioContext({ sampleRate: 16000 });
-        const outputCtx = new AudioContext({ sampleRate: 24000 });
+        const inputCtx = createAudioContextSafe(16000);
+        const outputCtx = createAudioContextSafe(24000);
         inputCtxRef.current = inputCtx;
         outputCtxRef.current = outputCtx;
+        await inputCtx.resume().catch(() => {});
+        await outputCtx.resume().catch(() => {});
         nextStartTimeRef.current = outputCtx.currentTime;
 
-        const ws = new WebSocket(wsUrl('/ws/live'));
+        const targetWsUrl = wsUrl('/ws/live');
+        const targetHost = (() => {
+          try {
+            return new URL(targetWsUrl).host;
+          } catch {
+            return targetWsUrl;
+          }
+        })();
+
+        const ws = new WebSocket(targetWsUrl);
         wsRef.current = ws;
 
+        let opened = false;
+        let ready = false;
+        let reportedError = false;
+        const reportOnce = (message: string) => {
+          if (!reportedError) {
+            reportedError = true;
+            callbacksRef.current.onError(message);
+          }
+        };
+
+        connectTimeoutRef.current = window.setTimeout(() => {
+          if (!ready && wsRef.current === ws && !userEndedRef.current) {
+            reportOnce(
+              opened
+                ? `Voice server (${targetHost}) did not finish starting the live session in time. Please retry.`
+                : `Could not open real-time voice WebSocket to ${targetHost}. Check that your backend is online and supports WebSockets.`
+            );
+            endCall();
+          }
+        }, 15000);
+
         ws.onopen = () => {
-          ws.send(
-            JSON.stringify({
-              type: 'init',
-              token,
-              conversationId: config.conversationId,
-              voiceName: config.voiceName,
-              language: config.language,
-              thinkingLevel: config.thinkingLevel,
-              memories: config.memories,
-              knowledgeChunks: config.knowledgeChunks,
-            })
-          );
+          opened = true;
+          heartbeatIntervalRef.current = window.setInterval(() => {
+            if (ws.readyState === WebSocket.OPEN) {
+              try {
+                ws.send(JSON.stringify({ type: 'ping' }));
+              } catch {
+                // close handler will surface disconnects
+              }
+            }
+          }, 20000);
+
+          try {
+            ws.send(
+              JSON.stringify({
+                type: 'init',
+                token,
+                conversationId: config.conversationId,
+                voiceName: config.voiceName,
+                language: config.language,
+                thinkingLevel: config.thinkingLevel,
+                memories: config.memories,
+                knowledgeChunks: config.knowledgeChunks,
+              })
+            );
+          } catch {
+            reportOnce(`Connected to ${targetHost}, but failed to initialize voice session.`);
+            endCall();
+          }
         };
 
         ws.onmessage = (event) => {
-          const msg = JSON.parse(event.data) as Record<string, unknown>;
+          let msg: Record<string, unknown>;
+          try {
+            msg = JSON.parse(event.data) as Record<string, unknown>;
+          } catch {
+            return;
+          }
+
+          if (msg.type === 'pong') {
+            return;
+          }
+
           if (msg.type === 'ready') {
+            ready = true;
+            if (connectTimeoutRef.current) {
+              window.clearTimeout(connectTimeoutRef.current);
+              connectTimeoutRef.current = null;
+            }
             setIsConnecting(false);
             setIsConnected(true);
             setOrbState('listening');
 
-            // Start streaming 16kHz PCM audio chunks
+            inputCtx.resume().catch(() => {});
+            outputCtx.resume().catch(() => {});
+
+            // Start streaming 16kHz PCM audio chunks (resampled when browser rejects 16kHz AudioContext)
             const source = inputCtx.createMediaStreamSource(stream);
             const processor = inputCtx.createScriptProcessor(4096, 1, 1);
             processorRef.current = processor;
@@ -292,7 +412,8 @@ export function useLiveVoice(callbacks: LiveVoiceCallbacks) {
               if (
                 isMutedRef.current ||
                 isPausedRef.current ||
-                ws.readyState !== WebSocket.OPEN
+                ws.readyState !== WebSocket.OPEN ||
+                ws.bufferedAmount > 512000
               ) {
                 setInputLevel(0);
                 return;
@@ -305,8 +426,13 @@ export function useLiveVoice(callbacks: LiveVoiceCallbacks) {
               const rms = Math.min(1, Math.sqrt(sumSq / channel.length) * 4.2);
               setInputLevel(rms);
 
-              const base64 = float32ToInt16Base64(channel);
-              ws.send(JSON.stringify({ type: 'audio', data: base64 }));
+              const pcm16k = downsampleTo16kHz(channel, inputCtx.sampleRate);
+              const base64 = float32ToInt16Base64(pcm16k);
+              try {
+                ws.send(JSON.stringify({ type: 'audio', data: base64 }));
+              } catch {
+                // close handler handles disconnects
+              }
             };
 
             source.connect(processor);
@@ -385,7 +511,7 @@ export function useLiveVoice(callbacks: LiveVoiceCallbacks) {
               }
             );
           } else if (msg.type === 'error') {
-            callbacksRef.current.onError(String(msg.error || 'Voice connection error'));
+            reportOnce(String(msg.error || 'Voice connection error'));
             endCall();
           } else if (msg.type === 'closed') {
             endCall();
@@ -393,14 +519,34 @@ export function useLiveVoice(callbacks: LiveVoiceCallbacks) {
         };
 
         ws.onerror = () => {
-          callbacksRef.current.onError('Unable to maintain real-time voice WebSocket connection.');
-          endCall();
-        };
-
-        ws.onclose = () => {
-          if (wsRef.current === ws) {
+          // Defer reporting to onclose so we can include the actual close code/reason
+          if (!opened && ws.readyState === WebSocket.CLOSED) {
+            reportOnce(
+              `Unable to connect real-time voice WebSocket to ${targetHost}. Ensure the backend server is running and VITE_BACKEND_URL is configured.`
+            );
             endCall();
           }
+        };
+
+        ws.onclose = (event) => {
+          if (wsRef.current !== ws || userEndedRef.current) {
+            return;
+          }
+          const detail = event.reason ? ` (${event.code}: ${event.reason})` : ` (code ${event.code})`;
+          if (!opened) {
+            reportOnce(
+              `Unable to connect real-time voice WebSocket to ${targetHost}${detail}. Ensure the backend server is running and VITE_BACKEND_URL is configured.`
+            );
+          } else if (!ready) {
+            reportOnce(
+              `Voice session closed before becoming ready${detail}. Please retry.`
+            );
+          } else if (event.code !== 1000 && event.code !== 1001) {
+            reportOnce(
+              `Real-time voice WebSocket disconnected unexpectedly${detail}. Please tap Call to reconnect.`
+            );
+          }
+          endCall();
         };
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Microphone or voice session failed.';

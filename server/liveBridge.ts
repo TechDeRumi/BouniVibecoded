@@ -174,49 +174,118 @@ function mapLiveThinkingLevel(depth?: ThinkingDepth): ThinkingLevel {
   return ThinkingLevel.LOW;
 }
 
+function attachHeartbeat(clientWs: WebSocket, label: string): () => void {
+  let isAlive = true;
+  clientWs.on('pong', () => {
+    isAlive = true;
+  });
+  const timer = setInterval(() => {
+    if (clientWs.readyState !== WebSocket.OPEN) {
+      clearInterval(timer);
+      return;
+    }
+    if (!isAlive) {
+      console.warn(`[${label}] Terminating unresponsive WebSocket client`);
+      clearInterval(timer);
+      try {
+        clientWs.terminate();
+      } catch {
+        // ignore terminate errors
+      }
+      return;
+    }
+    isAlive = false;
+    try {
+      clientWs.ping();
+    } catch {
+      clearInterval(timer);
+    }
+  }, 25000);
+  timer.unref?.();
+  return () => clearInterval(timer);
+}
+
 export function attachLiveVoiceWebSocket(server: HttpServer): void {
   const wss = new WebSocketServer({ noServer: true });
   const embedWss = new WebSocketServer({ noServer: true });
 
   server.on('upgrade', (req: IncomingMessage, socket, head) => {
-    const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-    if (reqUrl.pathname === '/ws/live') {
+    socket.on('error', (err) => {
+      console.warn('[ws-upgrade] Socket error during upgrade:', err.message);
+      socket.destroy();
+    });
+
+    let pathname = '';
+    try {
+      const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+      pathname = reqUrl.pathname;
+    } catch {
+      socket.destroy();
+      return;
+    }
+
+    if (pathname === '/ws/live') {
       wss.handleUpgrade(req, socket, head, (ws) => {
         wss.emit('connection', ws, req);
       });
       return;
     }
-    if (reqUrl.pathname === '/ws/embed-live') {
+    if (pathname === '/ws/embed-live') {
       embedWss.handleUpgrade(req, socket, head, (ws) => {
         embedWss.emit('connection', ws, req);
       });
+      return;
     }
+    socket.destroy();
   });
 
   // Real-time Call Agent WebSocket for the embedded Bouni AI widget (supports live screen vision!)
   embedWss.on('connection', (clientWs: WebSocket, req: IncomingMessage) => {
     let liveSession: Awaited<ReturnType<typeof liveAi.live.connect>> | null = null;
     let closed = false;
+    const stopHeartbeat = attachHeartbeat(clientWs, 'ws/embed-live');
 
     const safeSend = (payload: unknown) => {
       if (!closed && clientWs.readyState === WebSocket.OPEN) {
-        clientWs.send(JSON.stringify(payload));
+        try {
+          clientWs.send(JSON.stringify(payload));
+        } catch (err) {
+          console.warn('[ws/embed-live] send failed:', err instanceof Error ? err.message : err);
+        }
       }
     };
 
+    clientWs.on('error', (err) => {
+      console.warn('[ws/embed-live] client socket error:', err.message);
+    });
+
     clientWs.on('message', async (raw) => {
+      let msg:
+        | {
+            type: 'init';
+            apiKey: string;
+            pageData?: HostPageDataPayload;
+            hostContext?: Record<string, unknown>;
+            voiceName?: string;
+          }
+        | { type: 'audio'; data: string }
+        | { type: 'video'; data: string }
+        | { type: 'text'; text: string }
+        | { type: 'ping' };
+
       try {
-        const msg = JSON.parse(raw.toString()) as
-          | {
-              type: 'init';
-              apiKey: string;
-              pageData?: HostPageDataPayload;
-              hostContext?: Record<string, unknown>;
-              voiceName?: string;
-            }
-          | { type: 'audio'; data: string }
-          | { type: 'video'; data: string }
-          | { type: 'text'; text: string };
+        msg = JSON.parse(raw.toString());
+      } catch {
+        safeSend({ type: 'error', error: 'Invalid JSON payload received.' });
+        return;
+      }
+
+      if (msg.type === 'ping') {
+        safeSend({ type: 'pong', ts: Date.now() });
+        return;
+      }
+
+      try {
 
         if (msg.type === 'init') {
           assertGeminiConfigured();
@@ -440,6 +509,7 @@ POWERFUL LIVE ACTIONS:
 
     clientWs.on('close', () => {
       closed = true;
+      stopHeartbeat();
       try {
         liveSession?.close();
       } catch {
@@ -453,21 +523,44 @@ POWERFUL LIVE ACTIONS:
     let liveSession: Awaited<ReturnType<typeof liveAi.live.connect>> | null = null;
     let knowledgeChunks: RagChunkCandidate[] = [];
     let closed = false;
+    const stopHeartbeat = attachHeartbeat(clientWs, 'ws/live');
 
     const safeSend = (payload: unknown) => {
       if (!closed && clientWs.readyState === WebSocket.OPEN) {
-        clientWs.send(JSON.stringify(payload));
+        try {
+          clientWs.send(JSON.stringify(payload));
+        } catch (err) {
+          console.warn('[ws/live] send failed:', err instanceof Error ? err.message : err);
+        }
       }
     };
 
+    clientWs.on('error', (err) => {
+      console.warn('[ws/live] client socket error:', err.message);
+    });
+
     clientWs.on('message', async (raw) => {
+      let msg:
+        | LiveInitPayload
+        | { type: 'audio'; data: string }
+        | { type: 'video'; data: string }
+        | { type: 'text'; text: string }
+        | { type: 'contextUpdate'; systemInstruction?: string }
+        | { type: 'ping' };
+
       try {
-        const msg = JSON.parse(raw.toString()) as
-          | LiveInitPayload
-          | { type: 'audio'; data: string }
-          | { type: 'video'; data: string }
-          | { type: 'text'; text: string }
-          | { type: 'contextUpdate'; systemInstruction?: string };
+        msg = JSON.parse(raw.toString());
+      } catch {
+        safeSend({ type: 'error', error: 'Invalid JSON payload received.' });
+        return;
+      }
+
+      if (msg.type === 'ping') {
+        safeSend({ type: 'pong', ts: Date.now() });
+        return;
+      }
+
+      try {
 
         if (msg.type === 'init') {
           assertGeminiConfigured();
@@ -810,16 +903,16 @@ CRITICAL GROUNDING RULES:
 
         if (!liveSession) return;
 
-        if (msg.type === 'audio') {
+        if (msg.type === 'audio' && typeof msg.data === 'string' && msg.data.length <= 250000) {
           liveSession.sendRealtimeInput({
             audio: { data: msg.data, mimeType: 'audio/pcm;rate=16000' },
           });
-        } else if (msg.type === 'video') {
+        } else if (msg.type === 'video' && typeof msg.data === 'string' && msg.data.length <= 700000) {
           liveSession.sendRealtimeInput({
             video: { data: msg.data, mimeType: 'image/jpeg' },
           });
-        } else if (msg.type === 'text') {
-          liveSession.sendRealtimeInput({ text: msg.text });
+        } else if (msg.type === 'text' && typeof msg.text === 'string') {
+          liveSession.sendRealtimeInput({ text: msg.text.slice(0, 4000) });
         } else if (msg.type === 'contextUpdate' && msg.systemInstruction) {
           liveSession.sendContextUpdate({ systemInstruction: msg.systemInstruction });
         }
@@ -833,6 +926,7 @@ CRITICAL GROUNDING RULES:
 
     clientWs.on('close', () => {
       closed = true;
+      stopHeartbeat();
       try {
         liveSession?.close();
       } catch {

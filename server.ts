@@ -400,6 +400,35 @@ Prepare the finalized execution summary and ready-to-use output. Note clearly if
 
   // Vite dev middleware vs production dist
   if (process.env.NODE_ENV !== 'production') {
+    // Vite 8 emits wsTransport.connect() to port 24678 inside /@vite/client even when hmr/ws are false.
+    // Serve all 5 client exports as a clean no-op HMR shim (keeping full CSS injection via updateStyle)
+    // so the preview never logs "WebSocket closed without opened." while /ws/live stays active.
+    app.get('/@vite/client', (_req: Request, res: Response) => {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.send(
+        [
+          'const noop = () => {};',
+          'export function createHotContext() {',
+          '  return { data: {}, accept: noop, acceptExports: noop, decline: noop, dispose: noop, prune: noop, invalidate: noop, on: noop, off: noop, send: noop };',
+          '}',
+          'export function updateStyle(id, content) {',
+          '  let el = document.querySelector(`style[data-vite-dev-id="${CSS.escape(id)}"]`);',
+          '  if (!el) {',
+          '    el = document.createElement("style");',
+          '    el.setAttribute("data-vite-dev-id", id);',
+          '    document.head.appendChild(el);',
+          '  }',
+          '  el.textContent = content;',
+          '}',
+          'export function removeStyle(id) {',
+          '  document.querySelector(`style[data-vite-dev-id="${CSS.escape(id)}"]`)?.remove();',
+          '}',
+          'export function injectQuery(url) { return url; }',
+          'export class ErrorOverlay {}',
+        ].join('\n')
+      );
+    });
+
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',

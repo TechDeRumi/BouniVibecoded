@@ -1088,6 +1088,10 @@
   }
 
   function endLiveCall() {
+    if (state.heartbeatTimer) {
+      window.clearInterval(state.heartbeatTimer);
+      state.heartbeatTimer = null;
+    }
     flushCallTranscripts();
     stopScreenShare();
     clearPlaybackQueue();
@@ -1111,10 +1115,11 @@
       state.outputCtx = null;
     }
     if (state.ws) {
-      try {
-        state.ws.close();
-      } catch {}
+      const activeWs = state.ws;
       state.ws = null;
+      try {
+        activeWs.close(1000, 'Embed call ended');
+      } catch {}
     }
     state.callActive = false;
     state.callConnecting = false;
@@ -1150,18 +1155,41 @@
       });
       state.micStream = micStream;
 
-      const inputCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
-      const outputCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      let inputCtx;
+      let outputCtx;
+      try {
+        inputCtx = new Ctx({ sampleRate: 16000 });
+      } catch {
+        inputCtx = new Ctx();
+      }
+      try {
+        outputCtx = new Ctx({ sampleRate: 24000 });
+      } catch {
+        outputCtx = new Ctx();
+      }
       state.inputCtx = inputCtx;
       state.outputCtx = outputCtx;
+      await inputCtx.resume().catch(() => {});
+      await outputCtx.resume().catch(() => {});
       state.nextStartTime = outputCtx.currentTime;
 
       const baseUrlObj = new URL(state.apiBaseUrl);
       const wsProto = baseUrlObj.protocol === 'https:' ? 'wss:' : 'ws:';
       const ws = new WebSocket(`${wsProto}//${baseUrlObj.host}/ws/embed-live`);
       state.ws = ws;
+      let embedWsOpened = false;
+      let embedWsErrored = false;
 
       ws.onopen = () => {
+        embedWsOpened = true;
+        state.heartbeatTimer = window.setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) {
+            try {
+              ws.send(JSON.stringify({ type: 'ping' }));
+            } catch {}
+          }
+        }, 20000);
         ws.send(
           JSON.stringify({
             type: 'init',
@@ -1179,6 +1207,7 @@
         } catch {
           return;
         }
+        if (msg.type === 'pong') return;
         if (msg.type === 'ready') {
           state.callConnecting = false;
           state.callActive = true;
@@ -1260,12 +1289,23 @@
       };
 
       ws.onerror = () => {
-        showChatView(true);
-        appendMessage('assistant', 'Could not connect to Bouni Call Agent.');
-        endLiveCall();
+        // Let onclose report the actual close code when available
       };
-      ws.onclose = () => {
-        if (state.ws === ws) endLiveCall();
+      ws.onclose = (evt) => {
+        if (state.ws !== ws) return;
+        if (!embedWsOpened || (evt.code !== 1000 && evt.code !== 1001)) {
+          if (!embedWsErrored) {
+            embedWsErrored = true;
+            showChatView(true);
+            appendMessage(
+              'assistant',
+              embedWsOpened
+                ? `Bouni Call Agent disconnected (code ${evt.code}). Please retry.`
+                : `Could not connect to Bouni Call Agent WebSocket (code ${evt.code}).`
+            );
+          }
+        }
+        endLiveCall();
       };
     } catch (err) {
       showChatView(true);
