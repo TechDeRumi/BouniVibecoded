@@ -19,6 +19,7 @@ import { EmbedStudioView } from './components/EmbedStudioView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { KnowledgeBaseView } from './components/KnowledgeBaseView';
 import { MemoryManagerView } from './components/MemoryManagerView';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { SettingsView } from './components/SettingsView';
 import { NavSection, Sidebar } from './components/Sidebar';
 import { VoiceOrb } from './components/VoiceOrb';
@@ -1319,6 +1320,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <BouniShell />
+      <OfflineIndicator />
     </ErrorBoundary>
   );
 }

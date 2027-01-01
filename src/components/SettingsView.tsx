@@ -1,4 +1,5 @@
 import React from 'react';
+import { PWAInstallButton } from './PWAInstallButton';
 import { firebaseConfig } from '../firebase';
 import type { SupportedLanguage, ThinkingDepth, UserPreferences, UserProfile } from '../types/bouni';
 
@@ -48,6 +49,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           >
             Theme: {theme === 'dark' ? 'Dark' : 'Light'}
           </button>
+        </section>
+
+        {/* Install on Mobile, Laptop & Desktop OS */}
+        <section className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#10131C] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                Install Bouni App (Mobile, Laptop &amp; Desktop)
+              </div>
+              <div className="text-xs text-slate-500 dark:text-slate-400">
+                Run Bouni Call in its own standalone window on Android, iPhone, iPad, Windows, macOS, Linux, and ChromeOS.
+              </div>
+            </div>
+            <PWAInstallButton variant="settings" />
+          </div>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed pt-2 border-t border-slate-100 dark:border-slate-800">
+            Web apps cannot embed inside an operating system kernel directly, but installing Bouni Call puts it on your Dock, Taskbar, or Home Screen. For system-wide hotkeys, menu-bar / tray access, or an always-on-top floating window on Windows/macOS/Linux, package this web app with <strong>Tauri</strong> or <strong>Electron</strong> pointing at your live backend URL.
+          </p>
         </section>
 
         {/* Google Cloud & Firebase Connection */}

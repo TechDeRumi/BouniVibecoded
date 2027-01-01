@@ -14,6 +14,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { PWAInstallButton } from './PWAInstallButton';
 import type { Conversation, UserProfile } from '../types/bouni';
 
 export type NavSection =
@@ -200,8 +201,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
       </div>
 
-      {/* Bottom Profile + Theme */}
-      <div className="p-3 border-t border-slate-200 dark:border-slate-800/80 space-y-2">
+      {/* Bottom Install App + Profile + Theme */}
+      <div className="p-3 border-t border-slate-200 dark:border-slate-800/80 space-y-2.5">
+        <PWAInstallButton variant="sidebar" />
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             {profile?.profileImage ? (
