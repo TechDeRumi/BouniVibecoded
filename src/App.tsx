@@ -1651,6 +1651,7 @@ function BouniShell() {
         isVoiceConnected={liveVoice.isConnected}
         isVoiceConnecting={liveVoice.isConnecting}
         isMuted={liveVoice.isMuted}
+        isScreenSharing={liveVoice.isScreenSharing}
         orbState={liveVoice.orbState}
         inputLevel={liveVoice.inputLevel}
         outputLevel={liveVoice.outputLevel}
@@ -1661,6 +1662,7 @@ function BouniShell() {
         onStartVoice={() => void handleStartVoice()}
         onEndVoice={liveVoice.endCall}
         onToggleMute={liveVoice.toggleMute}
+        onToggleScreenShare={() => void liveVoice.toggleScreenShare()}
         onOpenFullChat={() => {
           setActiveSection('workspace');
           setFloatingOpen(false);

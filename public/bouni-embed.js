@@ -1518,7 +1518,7 @@
     injectPulseKeyframes();
 
     const accent = sanitizeHexColor(state.config.accentColor);
-    const logoSrc = `${state.apiBaseUrl}/assets/aistudio/ChatGPT_Image_Aug_22__2026__10_16_56_AM_66c079ad.png`;
+    const logoSrc = `${state.apiBaseUrl}/bouni-icon.png`;
 
     const root = document.createElement('div');
     root.id = 'bouni-embed-root';
