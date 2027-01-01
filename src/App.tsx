@@ -11,7 +11,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { FileUp, Menu, Mic, Moon, PanelRight, Search, Sun } from 'lucide-react';
+import { FileUp, Menu, Mic, Moon, PanelRight, PictureInPicture2, Search, Sun } from 'lucide-react';
 import { AgentsTasksView } from './components/AgentsTasksView';
 import { AnalyzeFilesView } from './components/AnalyzeFilesView';
 import { BouniAppLauncher } from './components/BouniAppLauncher';
@@ -19,6 +19,7 @@ import { BouniWordmark } from './components/BouniWordmark';
 import { ConversationStage } from './components/ConversationStage';
 import { EmbedStudioView } from './components/EmbedStudioView';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { FloatingBouniWindow } from './components/FloatingBouniWindow';
 import { KnowledgeBaseView } from './components/KnowledgeBaseView';
 import { MemoryManagerView } from './components/MemoryManagerView';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -70,6 +71,7 @@ function BouniShell() {
   const [activeSection, setActiveSection] = useState<NavSection>('workspace');
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [floatingOpen, setFloatingOpen] = useState(false);
   const [guestPrompt, setGuestPrompt] = useState('');
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [pendingAction, setPendingAction] = useState<{
@@ -1392,6 +1394,20 @@ function BouniShell() {
 
             <button
               type="button"
+              onClick={() => setFloatingOpen((v) => !v)}
+              title={floatingOpen ? 'Close floating window' : 'Open floating window'}
+              aria-label={floatingOpen ? 'Close floating window' : 'Open floating window'}
+              className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                floatingOpen
+                  ? 'bg-[#e8f0fe] text-[#1a73e8] dark:bg-[#1a73e8]/20 dark:text-[#8ab4f8]'
+                  : 'text-[#5f6368] dark:text-[#e8eaed] hover:bg-[#f1f3f4] dark:hover:bg-[#303134]'
+              }`}
+            >
+              <PictureInPicture2 className="w-[18px] h-[18px]" />
+            </button>
+
+            <button
+              type="button"
               onClick={toggleTheme}
               aria-label="Toggle theme"
               className="w-10 h-10 rounded-full flex items-center justify-center text-[#5f6368] dark:text-[#e8eaed] hover:bg-[#f1f3f4] dark:hover:bg-[#303134] transition-colors cursor-pointer"
@@ -1626,6 +1642,30 @@ function BouniShell() {
           )}
         </div>
       </div>
+
+      <FloatingBouniWindow
+        open={floatingOpen}
+        onClose={() => setFloatingOpen(false)}
+        messages={messages}
+        isSendingText={isSendingText}
+        isVoiceConnected={liveVoice.isConnected}
+        isVoiceConnecting={liveVoice.isConnecting}
+        isMuted={liveVoice.isMuted}
+        orbState={liveVoice.orbState}
+        inputLevel={liveVoice.inputLevel}
+        outputLevel={liveVoice.outputLevel}
+        liveUserCaption={liveVoice.liveUserCaption}
+        liveAssistantCaption={liveVoice.liveAssistantCaption}
+        theme={theme}
+        onSendMessage={(txt) => void handleSendText(txt)}
+        onStartVoice={() => void handleStartVoice()}
+        onEndVoice={liveVoice.endCall}
+        onToggleMute={liveVoice.toggleMute}
+        onOpenFullChat={() => {
+          setActiveSection('workspace');
+          setFloatingOpen(false);
+        }}
+      />
     </div>
   );
 }
