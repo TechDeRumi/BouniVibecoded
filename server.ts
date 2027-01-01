@@ -396,10 +396,12 @@ Prepare the finalized execution summary and ready-to-use output. Note clearly if
   // Warm-load CodeAlpaca-20k dataset in the background so queries are instant
   void ensureCodeDatasetLoaded();
 
+  const server = http.createServer(app);
+
   // Vite dev middleware vs production dist
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -411,7 +413,6 @@ Prepare the finalized execution summary and ready-to-use output. Note clearly if
     });
   }
 
-  const server = http.createServer(app);
   attachLiveVoiceWebSocket(server);
 
   server.listen(PORT, '0.0.0.0', () => {
